@@ -124,7 +124,7 @@ export function ShellFrame({
         </header>
 
         <div className="flex flex-1">
-          <Sidebar tree={tree} canEdit={!!user?.canEdit} className="top-(--header-height) h-[calc(100svh-var(--header-height))]!" />
+          <Sidebar tree={tree} canEdit={!!user?.canEdit} loggedIn={!!user} className="top-(--header-height) h-[calc(100svh-var(--header-height))]!" />
           <SidebarInset id="main-content" tabIndex={-1} className="min-w-0 px-4 pt-6 pb-16 outline-none md:px-10 md:pt-8">
             <FlashBanner flash={flash} />
             <div className="mx-auto w-full max-w-5xl">{children}</div>

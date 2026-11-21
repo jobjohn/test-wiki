@@ -167,9 +167,29 @@ describe("マイグレーション", () => {
     expect(db.prepare("SELECT * FROM sessions").all()).toEqual(before.map((row) => ({ ...row, last_seen_at: null })));
   });
 
-  it("移行は追加の順に並ぶ（版のタグ・フォルダ → ファイルの鍵 → セッションの最終利用日時）", () => {
+  it("セッション期限切れ用の索引と、リンク集の lock_version 列を足す", () => {
+    const db = new DatabaseSync(":memory:");
+    const index = MIGRATIONS.findIndex((sql) => sql.includes("index_sessions_on_expires_at"));
+    expect(index).toBeGreaterThanOrEqual(0);
+    for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
+    db.exec(
+      "INSERT INTO bookmarks (title, title_key, url, normalized_url, created_at, updated_at) VALUES ('B', 'b', 'https://b.example/', 'https://b.example', 't', 't')",
+    );
+
+    db.exec(MIGRATIONS[index]);
+    expect(db.prepare("SELECT lock_version FROM bookmarks").get()).toEqual(expect.objectContaining({ lock_version: 0 }));
+    const idx = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_sessions_on_expires_at'").get();
+    expect(idx).toBeDefined();
+  });
+
+  it("移行は追加の順に並ぶ（版のタグ・フォルダ → ファイルの鍵 → セッションの最終利用日時 → セッション索引とリンクの楽観ロック）", () => {
     const at = (needle: string) => MIGRATIONS.findIndex((sql) => sql.includes(needle));
-    const order = [at("ALTER TABLE revisions ADD COLUMN tags"), at("ADD COLUMN access_key"), at("ADD COLUMN last_seen_at")];
-    expect(order).toEqual([MIGRATIONS.length - 3, MIGRATIONS.length - 2, MIGRATIONS.length - 1]);
+    const order = [
+      at("ALTER TABLE revisions ADD COLUMN tags"),
+      at("ADD COLUMN access_key"),
+      at("ADD COLUMN last_seen_at"),
+      at("index_sessions_on_expires_at"),
+    ];
+    expect(order).toEqual([MIGRATIONS.length - 4, MIGRATIONS.length - 3, MIGRATIONS.length - 2, MIGRATIONS.length - 1]);
   });
 });

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { guardAction } from "@/lib/access";
-import { ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { type FormState, int, optionalId, str, values } from "@/lib/form";
 import { createFolder, dissolveFolder, getFolder, updateFolder } from "@/lib/folders";
@@ -26,6 +26,10 @@ export async function saveFolderAction(_prev: FormState, data: FormData): Promis
     redirect(`/folders/${savedId}`);
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages, values: values(data, ["name", "parentId", "position"]) };
+    if (error instanceof NotFoundError) {
+      await setFlash("alert", "フォルダが見つかりません（削除された可能性があります）。");
+      redirect("/");
+    }
     throw error;
   }
 }

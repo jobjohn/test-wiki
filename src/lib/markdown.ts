@@ -86,12 +86,26 @@ function languageOf(properties: Record<string, unknown> | undefined): string | u
   return found ? found.slice("language-".length) : undefined;
 }
 
-/** チェックボックスの名前、コードと表のキーボード到達、空の見出しを補う（sanitize の後なので属性は残る） */
+/** アプリ側の固定要素が使っている ID（Markdown 見出しの id と重複させない） */
+const RESERVED_IDS = new Set(["main-content"]);
+
+/** チェックボックスの名前、コードと表のキーボード到達、空の見出し、予約 ID 衝突回避を補う（sanitize の後なので属性は残る） */
 function rehypeMarkdownA11y() {
   return (tree: Parameters<typeof visit>[0]) => {
+    const usedIds = new Set<string>(RESERVED_IDS);
     visit(tree, "element", (node, _index, parent) => {
       const element = node as HtmlElement;
       element.properties ??= {};
+      if (typeof element.properties.id === "string" && element.properties.id) {
+        let id = RESERVED_IDS.has(element.properties.id) ? `md-${element.properties.id}` : element.properties.id;
+        if (usedIds.has(id)) {
+          let n = 1;
+          while (usedIds.has(`${id}-${n}`)) n++;
+          id = `${id}-${n}`;
+        }
+        element.properties.id = id;
+        usedIds.add(id);
+      }
       if (element.tagName === "input" && element.properties.type === "checkbox" && !element.properties.ariaLabel) {
         const owner = parent as HtmlElement | undefined;
         const label = owner?.type === "element" ? elementText(owner) : "";

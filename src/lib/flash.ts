@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { safeNext } from "./access";
+import { isSecure } from "./env";
 
 export interface Flash {
   id: string;
@@ -19,6 +20,7 @@ export async function setFlash(type: Flash["type"], message: string, link?: Flas
     path: "/",
     maxAge: 60,
     sameSite: "lax",
+    secure: isSecure(),
   });
 }
 

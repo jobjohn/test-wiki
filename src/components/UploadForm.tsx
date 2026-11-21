@@ -19,18 +19,24 @@ export function UploadForm() {
   const [error, setError] = useState("");
 
   const upload = async (files: File[]) => {
+    if (!files.length) return;
     setBusy(true);
     setError("");
-    for (const file of files) {
-      const response = await uploadFile(file);
-      if (!response.ok) {
-        const json = await response.json().catch(() => ({}));
-        setError(`${file.name}: ${json.error ?? "アップロードに失敗しました。"}`);
-        break;
+    try {
+      for (const file of files) {
+        const response = await uploadFile(file);
+        if (!response.ok) {
+          const json = await response.json().catch(() => ({}));
+          setError(`${file.name}: ${json.error ?? "アップロードに失敗しました。"}`);
+          break;
+        }
       }
+    } catch {
+      setError("ネットワークエラーによりアップロードに失敗しました。接続を確認してもう一度お試しください。");
+    } finally {
+      setBusy(false);
+      router.refresh();
     }
-    setBusy(false);
-    router.refresh();
   };
 
   return (

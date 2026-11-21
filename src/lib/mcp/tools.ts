@@ -137,6 +137,7 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
         id: page.id,
         title: page.title,
         tags: tagsForPage(page.id).map((t) => t.name),
+        folderId: page.folderId,
         folder: pathOf(page.folderId),
         updatedAt: page.updatedAt,
         revision: revision?.number ?? null,
@@ -172,20 +173,23 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
     },
     async ({ limit, offset }) => {
       const { folders, pathOf } = folderPaths();
-      const folderList = folders.map((f) => pathOf(f.id)).sort((a, b) => a.localeCompare(b, "ja"));
+      const folderItems = folders
+        .map((f) => ({ id: f.id, path: pathOf(f.id) }))
+        .sort((a, b) => a.path.localeCompare(b.path, "ja"));
+      const folderList = folderItems.map((f) => f.path);
       const all = listPageOutlines();
-      const pages = all.slice(offset, offset + limit).map((p) => ({ id: p.id, title: p.title, folder: pathOf(p.folderId) }));
+      const pages = all.slice(offset, offset + limit).map((p) => ({ id: p.id, title: p.title, folderId: p.folderId, folder: pathOf(p.folderId) }));
       const total = all.length;
       const hasMore = offset + pages.length < total;
       const text = [
-        `フォルダ（${folderList.length} 件）:`,
-        ...folderList.map((f) => `- ${f}`),
+        `フォルダ（${folderItems.length} 件）:`,
+        ...folderItems.map((f) => `- [${f.id}] ${f.path}`),
         "",
         `ページ（全 ${total} 件中 ${pages.length} 件を表示）:`,
         ...pages.map((p) => `- [${p.id}] ${p.title}${p.folder ? `（${p.folder}）` : ""}`),
         hasMore ? `\n--- 続きがあります。offset=${offset + pages.length} で続きを取得してください ---` : "",
       ].join("\n");
-      return ok(text, { folders: folderList, pages, total, offset, limit, hasMore, nextOffset: hasMore ? offset + pages.length : null });
+      return ok(text, { folders: folderList, folderItems, pages, total, offset, limit, hasMore, nextOffset: hasMore ? offset + pages.length : null });
     },
   );
 
@@ -280,6 +284,7 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
         url: b.url,
         tags: b.tags.map((t) => t.name),
         description: b.descriptionMd,
+        lockVersion: b.lockVersion,
         createdBy: b.createdByName,
         updatedBy: b.updatedByName,
         createdAt: b.createdAt,
@@ -287,7 +292,7 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
       };
       const text = [
         `# ${result.title}`,
-        `id: ${result.id}`,
+        `id: ${result.id} / lockVersion: ${result.lockVersion}`,
         `URL: ${result.url}`,
         `タグ: ${result.tags.join(", ") || "（なし）"}`,
         `登録: ${result.createdBy ?? "（不明）"}（${formatDateTime(result.createdAt)}） / 更新: ${result.updatedBy ?? "（不明）"}（${formatDateTime(result.updatedAt)}）`,

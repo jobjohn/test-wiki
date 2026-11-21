@@ -127,24 +127,40 @@ export interface NewUser {
   mustChangePassword?: boolean;
 }
 
-export function createUser(input: NewUser): number {
-  const errors = [...validateProfile(input), ...validatePassword(input.password, input.passwordConfirmation)];
-  if (errors.length) throw new ValidationError(errors);
+const EMAIL_CLASH = "このメールアドレスは既に使われています";
 
-  const timestamp = now();
-  return run(
-    `INSERT INTO users (email, email_key, display_name, password_hash, role, status, must_change_password, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    input.email.trim(),
-    keyOf(input.email),
-    input.displayName ? squish(input.displayName) : null,
-    hashPassword(input.password),
-    input.role,
-    input.status ?? "active",
-    input.mustChangePassword ? 1 : 0,
-    timestamp,
-    timestamp,
-  ).lastInsertRowid;
+function withEmailClashAsValidation<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    const sqlite = error as { errcode?: number; message?: string };
+    if (sqlite.errcode === 2067 && sqlite.message?.includes("users.email_key")) throw new ValidationError([EMAIL_CLASH]);
+    throw error;
+  }
+}
+
+export function createUser(input: NewUser): number {
+  return withEmailClashAsValidation(() =>
+    transaction(() => {
+      const errors = [...validateProfile(input), ...validatePassword(input.password, input.passwordConfirmation)];
+      if (errors.length) throw new ValidationError(errors);
+
+      const timestamp = now();
+      return run(
+        `INSERT INTO users (email, email_key, display_name, password_hash, role, status, must_change_password, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        input.email.trim(),
+        keyOf(input.email),
+        input.displayName ? squish(input.displayName) : null,
+        hashPassword(input.password),
+        input.role,
+        input.status ?? "active",
+        input.mustChangePassword ? 1 : 0,
+        timestamp,
+        timestamp,
+      ).lastInsertRowid;
+    }),
+  );
 }
 
 /** 自分以外の、有効な管理者の数 */
@@ -163,59 +179,67 @@ export interface UserUpdate {
 }
 
 export function updateUser(id: number, input: UserUpdate) {
-  const existing = rowById(id);
-  if (!existing) throw new ValidationError("ユーザーが見つかりません");
-  const errors = validateProfile(input, id);
-  if (input.password) errors.push(...validatePassword(input.password, input.passwordConfirmation));
-  const wasActiveAdmin = existing.role === "admin" && existing.status === "active";
-  const staysActiveAdmin = input.role === "admin" && input.status === "active";
-  if (wasActiveAdmin && !staysActiveAdmin && adminCountExcluding(id) === 0) {
-    errors.push("ロールまたはステータスを変更できません（有効な管理者が 1 人もいなくなります）");
-  }
-  if (errors.length) throw new ValidationError(errors);
+  withEmailClashAsValidation(() =>
+    transaction(() => {
+      const existing = rowById(id);
+      if (!existing) throw new ValidationError("ユーザーが見つかりません");
+      const errors = validateProfile(input, id);
+      if (input.password) errors.push(...validatePassword(input.password, input.passwordConfirmation));
+      const wasActiveAdmin = existing.role === "admin" && existing.status === "active";
+      const staysActiveAdmin = input.role === "admin" && input.status === "active";
+      if (wasActiveAdmin && !staysActiveAdmin && adminCountExcluding(id) === 0) {
+        errors.push("ロールまたはステータスを変更できません（有効な管理者が 1 人もいなくなります）");
+      }
+      if (errors.length) throw new ValidationError(errors);
 
-  transaction(() => {
-    run(
-      `UPDATE users SET email = ?, email_key = ?, display_name = ?, role = ?, status = ?, must_change_password = ?, updated_at = ? WHERE id = ?`,
-      input.email.trim(),
-      keyOf(input.email),
-      input.displayName ? squish(input.displayName) : null,
-      input.role,
-      input.status,
-      input.mustChangePassword ? 1 : 0,
-      now(),
-      id,
-    );
-    // 無効にしたら、ログイン中の端末からもログアウトさせる
-    if (input.status === "disabled") run("DELETE FROM sessions WHERE user_id = ?", id);
-    if (input.password) {
-      run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(input.password), id);
-      run("DELETE FROM sessions WHERE user_id = ?", id);
-    }
-  });
+      run(
+        `UPDATE users SET email = ?, email_key = ?, display_name = ?, role = ?, status = ?, must_change_password = ?, updated_at = ? WHERE id = ?`,
+        input.email.trim(),
+        keyOf(input.email),
+        input.displayName ? squish(input.displayName) : null,
+        input.role,
+        input.status,
+        input.mustChangePassword ? 1 : 0,
+        now(),
+        id,
+      );
+      // 無効にしたら、ログイン中の端末からもログアウトさせる
+      if (input.status === "disabled") run("DELETE FROM sessions WHERE user_id = ?", id);
+      if (input.password) {
+        run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(input.password), id);
+        run("DELETE FROM sessions WHERE user_id = ?", id);
+      }
+    }),
+  );
 }
 
 /** 本人によるプロフィール（メールアドレス・表示名）の変更 */
 export function updateProfile(id: number, input: { email: string; displayName: string }) {
-  const errors = validateProfile(input, id);
-  if (errors.length) throw new ValidationError(errors);
-  run(
-    "UPDATE users SET email = ?, email_key = ?, display_name = ?, updated_at = ? WHERE id = ?",
-    input.email.trim(),
-    keyOf(input.email),
-    input.displayName ? squish(input.displayName) : null,
-    now(),
-    id,
+  withEmailClashAsValidation(() =>
+    transaction(() => {
+      const errors = validateProfile(input, id);
+      if (errors.length) throw new ValidationError(errors);
+      run(
+        "UPDATE users SET email = ?, email_key = ?, display_name = ?, updated_at = ? WHERE id = ?",
+        input.email.trim(),
+        keyOf(input.email),
+        input.displayName ? squish(input.displayName) : null,
+        now(),
+        id,
+      );
+    }),
   );
 }
 
 export function deleteUser(id: number) {
-  const existing = rowById(id);
-  if (!existing) return;
-  if (existing.role === "admin" && existing.status === "active" && adminCountExcluding(id) === 0) {
-    throw new ValidationError("最後の有効な管理者は削除できません");
-  }
-  run("DELETE FROM users WHERE id = ?", id);
+  transaction(() => {
+    const existing = rowById(id);
+    if (!existing) return;
+    if (existing.role === "admin" && existing.status === "active" && adminCountExcluding(id) === 0) {
+      throw new ValidationError("最後の有効な管理者は削除できません");
+    }
+    run("DELETE FROM users WHERE id = ?", id);
+  });
 }
 
 /**

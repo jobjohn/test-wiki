@@ -1,6 +1,5 @@
+import { canAccessRoute } from "@/lib/access";
 import { uploadResponse } from "@/lib/file-response";
-import { getCurrentUser } from "@/lib/session";
-import { getSettings } from "@/lib/settings";
 import { getUpload } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +9,8 @@ export const dynamic = "force-dynamic";
  * 番号は連番なので、閲覧できる人なら番号をたどって他のファイルも開ける（新しいリンクは /files/k/<鍵>/ を使う）。
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; name: string }> }) {
-  if (!getSettings().publicRead && !(await getCurrentUser())) return new Response("Unauthorized", { status: 401 });
+  const access = await canAccessRoute("read");
+  if (!access.ok) return new Response(access.status === 401 ? "Unauthorized" : "Forbidden", { status: access.status });
 
   const { id } = await params;
   const upload = /^\d+$/.test(id) ? getUpload(Number(id)) : undefined;

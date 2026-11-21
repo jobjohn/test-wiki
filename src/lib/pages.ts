@@ -114,13 +114,15 @@ export function pageIdsByTitle(titles: string[]): Map<string, number> {
 
 export function tagsForPages(pageIds: number[]): Map<number, Tag[]> {
   const map = new Map<number, Tag[]>();
-  if (!pageIds.length) return map;
-  const rows = all<{ page_id: number; id: number; name: string }>(
-    `SELECT tg.page_id, t.id, t.name FROM taggings tg JOIN tags t ON t.id = tg.tag_id
-     WHERE tg.page_id IN (${pageIds.map(() => "?").join(",")}) ORDER BY t.name_key`,
-    ...pageIds,
-  );
-  for (const row of rows) map.set(row.page_id, [...(map.get(row.page_id) ?? []), { id: row.id, name: row.name }]);
+  for (let i = 0; i < pageIds.length; i += 500) {
+    const chunk = pageIds.slice(i, i + 500);
+    const rows = all<{ page_id: number; id: number; name: string }>(
+      `SELECT tg.page_id, t.id, t.name FROM taggings tg JOIN tags t ON t.id = tg.tag_id
+       WHERE tg.page_id IN (${chunk.map(() => "?").join(",")}) ORDER BY t.name_key`,
+      ...chunk,
+    );
+    for (const row of rows) map.set(row.page_id, [...(map.get(row.page_id) ?? []), { id: row.id, name: row.name }]);
+  }
   return map;
 }
 
@@ -286,12 +288,15 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
       const current = getPage(id);
       if (!current) throw new NotFoundError("page not found");
       const title = validate(data, id);
+      const renamed = keyOf(title) !== keyOf(current.title);
+      // ページ自身が [[旧タイトル]] へ自己リンクしていた場合も新しいタイトルへ合わせる
+      const finalBody = renamed ? renameWikiLinks(body, current.title, title) : body;
       const result = run(
         `UPDATE pages SET title = ?, title_key = ?, body = ?, folder_id = ?, position = ?, lock_version = lock_version + 1, updated_at = ?
          WHERE id = ? AND lock_version = ?`,
         title,
         keyOf(title),
-        body,
+        finalBody,
         data.folderId,
         data.position,
         now(),
@@ -302,10 +307,9 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
       const previousTags = tagList(id);
       replaceTags(id, parseTagList(data.tags));
       // 表示順だけの変更では版を残さない
-      const changed = title !== current.title || body !== current.body || tagList(id) !== previousTags || data.folderId !== current.folderId;
-      if (changed) recordRevision(id, title, body, data.summary, data.userId, data.source ?? null);
-      if (body !== current.body) writePageLinks(getDb(), id, body);
-      const renamed = keyOf(title) !== keyOf(current.title);
+      const changed = title !== current.title || finalBody !== current.body || tagList(id) !== previousTags || data.folderId !== current.folderId;
+      if (changed) recordRevision(id, title, finalBody, data.summary, data.userId, data.source ?? null);
+      if (finalBody !== current.body) writePageLinks(getDb(), id, finalBody);
       return { relinkedPages: renamed ? relinkRenamedPage(id, current.title, title, data.userId, data.source ?? null) : 0 };
     }),
   );

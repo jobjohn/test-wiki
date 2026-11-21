@@ -264,4 +264,11 @@ describe("改名とリンクの書き換え", () => {
     expect(getPage(target)!.title).toBe("取り消し前");
     expect(getPage(source)!.body).toBe("[[取り消し前]]");
   });
+
+  it("改名時に自身の本文内にある自己リンクも新しいタイトルへ書き換える", () => {
+    const id = createPage(input({ title: "自己リンク旧", body: "詳しくは [[自己リンク旧]] または [[自己リンク旧|ここ]]" }));
+    const res = updatePage(id, input({ title: "自己リンク新", body: getPage(id)!.body }), getPage(id)!.lockVersion);
+    expect(res).toEqual({ relinkedPages: 0 });
+    expect(getPage(id)!.body).toBe("詳しくは [[自己リンク新]] または [[自己リンク新|ここ]]");
+  });
 });

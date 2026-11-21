@@ -43,6 +43,7 @@ interface BookmarkPayload {
     normalized_url: string;
     description_md: string;
     favicon_url: string | null;
+    lock_version?: number;
     created_by: number | null;
     updated_by: number | null;
     created_at: string;
@@ -127,6 +128,7 @@ export function trashBookmark(id: number, userId: number | null) {
         normalized_url: row.normalized_url,
         description_md: row.description_md,
         favicon_url: row.favicon_url,
+        lock_version: row.lock_version,
         created_by: row.created_by,
         updated_by: row.updated_by,
         created_at: row.created_at,
@@ -294,8 +296,8 @@ function restoreBookmark(id: number, { bookmark: b, tags, revisions }: BookmarkP
     if (clash) throw new ValidationError(`同じ URL のリンク「${clash.title}」が既にあるため、復元できません`);
   }
   run(
-    `INSERT INTO bookmarks (id, title, title_key, url, normalized_url, description_md, favicon_url, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO bookmarks (id, title, title_key, url, normalized_url, description_md, favicon_url, lock_version, created_by, updated_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     b.title,
     keyOf(b.title),
@@ -303,6 +305,7 @@ function restoreBookmark(id: number, { bookmark: b, tags, revisions }: BookmarkP
     b.normalized_url,
     b.description_md,
     b.favicon_url,
+    b.lock_version ?? 0,
     userExists(b.created_by),
     userExists(b.updated_by),
     b.created_at,

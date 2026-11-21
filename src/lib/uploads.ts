@@ -64,18 +64,30 @@ export function getUploadByAccessKey(key: string): Upload | undefined {
 }
 
 /**
- * ファイルがどこかから参照されているか（SQL の条件式。uploads を u として使う）。
- * 今のページ本文・リンク集の説明・ゴミ箱の中身（戻したときに必要になるため）を見る。過去の版だけからの参照は数えない。
- * 鍵の URL（/files/k/<鍵>/）と古い番号の URL（/files/<id>/）の両方を探す。
- * `/files/12/` の形で探すので、`/files/123/` を 12 番の参照と取り違えることはない。
+ * ページ本文・リンク集の説明・ゴミ箱の中身から、参照されているファイルの番号と鍵を 1 パスで集める。
+ * アップロード件数 × ページ件数の相関サブクエリを避けるため、参照先を先に集合へまとめる。
+ * `/files/<番号>/` と `/files/k/<鍵>/` の両方を拾う（`/files/123/` を 12 番と取り違えない）。
  */
-const referencedIn = (column: string) =>
-  `(instr(${column}, '/files/' || u.id || '/') > 0 OR (u.access_key IS NOT NULL AND instr(${column}, '/files/k/' || u.access_key || '/') > 0))`;
-const REFERENCED_SQL = `(
-  EXISTS (SELECT 1 FROM pages p WHERE ${referencedIn("p.body")})
-  OR EXISTS (SELECT 1 FROM bookmarks b WHERE ${referencedIn("b.description_md")})
-  OR EXISTS (SELECT 1 FROM trash_items t WHERE t.kind <> 'upload' AND ${referencedIn("t.payload")})
-)`;
+const FILE_REF = /\/files\/(?:k\/([A-Za-z0-9_-]{16,64})|(\d+))\//g;
+
+function collectUploadReferences(): { ids: Set<number>; keys: Set<string> } {
+  const ids = new Set<number>();
+  const keys = new Set<string>();
+  const scan = (text: string) => {
+    for (const match of text.matchAll(FILE_REF)) {
+      if (match[1]) keys.add(match[1]);
+      else if (match[2]) ids.add(Number(match[2]));
+    }
+  };
+  for (const row of all<{ text: string }>("SELECT body AS text FROM pages WHERE instr(body, '/files/') > 0")) scan(row.text);
+  for (const row of all<{ text: string }>("SELECT description_md AS text FROM bookmarks WHERE instr(description_md, '/files/') > 0")) scan(row.text);
+  for (const row of all<{ text: string }>(
+    "SELECT payload AS text FROM trash_items WHERE kind <> 'upload' AND instr(payload, '/files/') > 0",
+  )) {
+    scan(row.text);
+  }
+  return { ids, keys };
+}
 
 export type UploadFilter = "all" | "unreferenced";
 export const isUploadFilter = (value: string): value is UploadFilter => value === "all" || value === "unreferenced";
@@ -89,14 +101,20 @@ export function listUploads({ filter = "all", limit = 50, offset = 0 }: { filter
   uploads: UploadListItem[];
   total: number;
 } {
-  const where = filter === "unreferenced" ? `WHERE NOT ${REFERENCED_SQL}` : "";
-  const rows = all<UploadRow & { referenced: number }>(
-    `SELECT u.*, ${REFERENCED_SQL} AS referenced FROM uploads u ${where} ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`,
-    limit,
-    offset,
-  );
-  const total = get<{ count: number }>(`SELECT COUNT(*) AS count FROM uploads u ${where}`)!.count;
-  return { uploads: rows.map((row) => ({ ...mapUpload(row), referenced: !!row.referenced })), total };
+  const refs = collectUploadReferences();
+  const isReferenced = (u: Upload) => refs.ids.has(u.id) || (u.accessKey !== null && refs.keys.has(u.accessKey));
+
+  if (filter === "unreferenced") {
+    const unreferenced = all<UploadRow>("SELECT * FROM uploads ORDER BY created_at DESC, id DESC")
+      .map(mapUpload)
+      .filter((u) => !isReferenced(u))
+      .map((u) => ({ ...u, referenced: false }));
+    return { uploads: unreferenced.slice(offset, offset + limit), total: unreferenced.length };
+  }
+
+  const rows = all<UploadRow>("SELECT * FROM uploads ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", limit, offset).map(mapUpload);
+  const total = get<{ count: number }>("SELECT COUNT(*) AS count FROM uploads")!.count;
+  return { uploads: rows.map((u) => ({ ...u, referenced: isReferenced(u) })), total };
 }
 
 /**

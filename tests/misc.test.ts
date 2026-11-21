@@ -7,8 +7,9 @@ import { getDb } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { getSettings, updateSettings } from "@/lib/settings";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { safeNext } from "@/lib/access";
+import { isSatisfiedUser, safeNext } from "@/lib/access";
 import { parseFlash } from "@/lib/flash";
+import { isSameOrigin, requestOrigin } from "@/lib/origin";
 
 describe("差分", () => {
   it("追加・削除の行数と行番号を出す", () => {
@@ -122,5 +123,62 @@ describe("フラッシュ Cookie の検証", () => {
     expect(parseFlash(encode({ ...base, id: 1 }))).toBeNull();
     expect(parseFlash(encode({ ...base, message: null }))).toBeNull();
     expect(parseFlash("not json")).toBeNull();
+  });
+});
+
+describe("アクセス制御・オリジン判定", () => {
+  it("必須手続きが未完了のユーザーは isSatisfiedUser が false", () => {
+    const baseUser = {
+      id: 1,
+      email: "u@example.com",
+      displayName: null,
+      name: "u",
+      role: "general" as const,
+      status: "active" as const,
+      mustChangePassword: false,
+      mfaEnabled: false,
+      mfaEnabledAt: null,
+      remainingBackupCodes: 0,
+      lastSignInAt: null,
+    };
+    const baseSettings = {
+      wikiName: "Wiki",
+      description: null,
+      colorMode: "system" as const,
+      publicRead: false,
+      requireMfa: false,
+      mcpWriteEnabled: false,
+      setupCompletedAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(isSatisfiedUser(baseUser, baseSettings)).toBe(true);
+    expect(isSatisfiedUser({ ...baseUser, mustChangePassword: true }, baseSettings)).toBe(false);
+    expect(isSatisfiedUser(baseUser, { ...baseSettings, requireMfa: true })).toBe(false);
+    expect(isSatisfiedUser({ ...baseUser, mfaEnabled: true }, { ...baseSettings, requireMfa: true })).toBe(true);
+    expect(isSatisfiedUser({ ...baseUser, role: "admin" }, { ...baseSettings, setupCompletedAt: null })).toBe(false);
+  });
+
+  it("origin.ts は TRUST_PROXY=true のときだけ x-forwarded-* を信頼し、スキームも検証する", () => {
+    const req = (headers: Record<string, string>, url = "http://wiki.test/api/preview") =>
+      new Request(url, { method: "POST", headers });
+    delete process.env.TRUST_PROXY;
+    expect(requestOrigin(new Headers({ host: "wiki.test", "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" }))).toBe("http://wiki.test");
+    expect(isSameOrigin(req({ host: "wiki.test", origin: "http://wiki.test" }))).toBe(true);
+    expect(isSameOrigin(req({ host: "wiki.test", origin: "https://wiki.test" }))).toBe(false);
+    expect(isSameOrigin(req({ host: "wiki.test", "x-forwarded-host": "evil.example", origin: "https://evil.example" }))).toBe(false);
+
+    process.env.TRUST_PROXY = "true";
+    try {
+      expect(requestOrigin(new Headers({ host: "wiki.test", "x-forwarded-host": "wiki.example.com", "x-forwarded-proto": "https" }))).toBe(
+        "https://wiki.example.com",
+      );
+      expect(
+        isSameOrigin(req({ host: "wiki.test", "x-forwarded-host": "wiki.example.com", "x-forwarded-proto": "https", origin: "https://wiki.example.com" })),
+      ).toBe(true);
+      expect(
+        isSameOrigin(req({ host: "wiki.test", "x-forwarded-host": "wiki.example.com", "x-forwarded-proto": "https", origin: "http://wiki.example.com" })),
+      ).toBe(false);
+    } finally {
+      delete process.env.TRUST_PROXY;
+    }
   });
 });

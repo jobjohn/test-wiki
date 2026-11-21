@@ -45,7 +45,19 @@ fs.chmodSync(outDb, 0o600);
 
 const copy = new DatabaseSync(outDb, { readOnly: true });
 const check = copy.prepare("PRAGMA integrity_check").all().map((r) => Object.values(r)[0]);
-const keys = copy.prepare("SELECT storage_key FROM uploads").all().map((r) => r.storage_key);
+const uploadKeys = copy.prepare("SELECT storage_key FROM uploads").all().map((r) => r.storage_key);
+const trashedUploadKeys = copy
+  .prepare("SELECT payload FROM trash_items WHERE kind = 'upload'")
+  .all()
+  .flatMap((r) => {
+    try {
+      const key = JSON.parse(r.payload)?.upload?.storage_key;
+      return typeof key === "string" && key ? [key] : [];
+    } catch {
+      return [];
+    }
+  });
+const keys = [...new Set([...uploadKeys, ...trashedUploadKeys])];
 copy.close();
 if (check.length !== 1 || check[0] !== "ok") {
   console.error(`書き出したデータベースの整合性チェックに失敗しました: ${check.join(" / ")}`);
@@ -53,7 +65,8 @@ if (check.length !== 1 || check[0] !== "ok") {
 }
 
 // 2. その他のファイル（files/ の添付・秘密鍵など）。データベース本体と backups/、出力先そのものは除く
-const skip = new Set([DB_NAME, `${DB_NAME}-wal`, `${DB_NAME}-shm`, `${DB_NAME}-journal`]);
+const dbBase = path.basename(dbFile);
+const skip = new Set([DB_NAME, `${DB_NAME}-wal`, `${DB_NAME}-shm`, `${DB_NAME}-journal`, dbBase, `${dbBase}-wal`, `${dbBase}-shm`, `${dbBase}-journal`]);
 let fileCount = 0;
 function copyTree(from, to) {
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
@@ -66,6 +79,7 @@ function copyTree(from, to) {
       copyTree(src, dest);
     } else if (entry.isFile()) {
       fs.copyFileSync(src, dest);
+      if (from === dataDir && entry.name === ".secret_key_base") fs.chmodSync(dest, 0o600);
       fileCount++;
     }
   }

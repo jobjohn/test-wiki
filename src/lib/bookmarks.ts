@@ -1,5 +1,5 @@
 import { all, get, run, transaction } from "./db";
-import { NotFoundError, ValidationError } from "./errors";
+import { NotFoundError, StaleError, ValidationError } from "./errors";
 import { deleteUnusedTags, ensureTag, type Tag } from "./pages";
 import {
   BOOKMARK_DESCRIPTION_MAX_LENGTH,
@@ -18,6 +18,7 @@ export interface Bookmark {
   url: string;
   descriptionMd: string;
   faviconUrl: string | null;
+  lockVersion: number;
   createdBy: number | null;
   createdByName: string | null;
   updatedBy: number | null;
@@ -33,6 +34,7 @@ interface BookmarkRow {
   url: string;
   description_md: string;
   favicon_url: string | null;
+  lock_version: number;
   created_by: number | null;
   created_by_name: string | null;
   updated_by: number | null;
@@ -41,7 +43,7 @@ interface BookmarkRow {
   updated_at: string;
 }
 
-const SELECT = `SELECT b.id, b.title, b.url, b.description_md, b.favicon_url, b.created_by, b.updated_by, b.created_at, b.updated_at,
+const SELECT = `SELECT b.id, b.title, b.url, b.description_md, b.favicon_url, b.lock_version, b.created_by, b.updated_by, b.created_at, b.updated_at,
   COALESCE(cu.display_name, cu.email) AS created_by_name, COALESCE(uu.display_name, uu.email) AS updated_by_name
   FROM bookmarks b LEFT JOIN users cu ON cu.id = b.created_by LEFT JOIN users uu ON uu.id = b.updated_by`;
 
@@ -51,6 +53,7 @@ const mapBookmark = (row: BookmarkRow, tags: Tag[]): Bookmark => ({
   url: row.url,
   descriptionMd: row.description_md,
   faviconUrl: row.favicon_url,
+  lockVersion: row.lock_version,
   createdBy: row.created_by,
   createdByName: row.created_by_name,
   updatedBy: row.updated_by,
@@ -62,13 +65,15 @@ const mapBookmark = (row: BookmarkRow, tags: Tag[]): Bookmark => ({
 
 function tagsForBookmarks(ids: number[]): Map<number, Tag[]> {
   const map = new Map<number, Tag[]>();
-  if (!ids.length) return map;
-  const rows = all<{ bookmark_id: number; id: number; name: string }>(
-    `SELECT bt.bookmark_id, t.id, t.name FROM bookmark_taggings bt JOIN tags t ON t.id = bt.tag_id
-     WHERE bt.bookmark_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.name_key`,
-    ...ids,
-  );
-  for (const row of rows) map.set(row.bookmark_id, [...(map.get(row.bookmark_id) ?? []), { id: row.id, name: row.name }]);
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const rows = all<{ bookmark_id: number; id: number; name: string }>(
+      `SELECT bt.bookmark_id, t.id, t.name FROM bookmark_taggings bt JOIN tags t ON t.id = bt.tag_id
+       WHERE bt.bookmark_id IN (${chunk.map(() => "?").join(",")}) ORDER BY t.name_key`,
+      ...chunk,
+    );
+    for (const row of rows) map.set(row.bookmark_id, [...(map.get(row.bookmark_id) ?? []), { id: row.id, name: row.name }]);
+  }
   return map;
 }
 
@@ -228,56 +233,90 @@ function recordBookmarkRevision(bookmarkId: number, input: Pick<BookmarkInput, "
   );
 }
 
-export function createBookmark(input: BookmarkInput): number {
-  const data = validate(input);
-  return transaction(() => {
-    const timestamp = now();
-    const id = run(
-      `INSERT INTO bookmarks (title, title_key, url, normalized_url, description_md, favicon_url, created_by, updated_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      data.title,
-      keyOf(data.title),
-      data.url,
-      data.normalizedUrl,
-      data.descriptionMd,
-      data.faviconUrl,
-      input.userId,
-      input.userId,
-      timestamp,
-      timestamp,
-    ).lastInsertRowid;
-    replaceBookmarkTags(id, data.tags);
-    recordBookmarkRevision(id, input, input.summary ?? "作成");
-    return id;
-  });
+function withUrlClashAsValidation<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    const sqlite = error as { errcode?: number; message?: string };
+    if (sqlite.errcode === 2067 && sqlite.message?.includes("bookmarks.normalized_url")) {
+      throw new ValidationError(["この URL は既に登録されています"]);
+    }
+    throw error;
+  }
 }
 
-export function updateBookmark(id: number, input: BookmarkInput) {
-  if (!get("SELECT 1 FROM bookmarks WHERE id = ?", id)) throw new NotFoundError("bookmark not found");
-  const data = validate(input, id);
-  transaction(() => {
-    run(
-      `UPDATE bookmarks SET title = ?, title_key = ?, url = ?, normalized_url = ?, description_md = ?, favicon_url = ?, updated_by = ?, updated_at = ?
-       WHERE id = ?`,
-      data.title,
-      keyOf(data.title),
-      data.url,
-      data.normalizedUrl,
-      data.descriptionMd,
-      data.faviconUrl,
-      input.userId,
-      now(),
-      id,
-    );
-    replaceBookmarkTags(id, data.tags);
-    recordBookmarkRevision(id, input, input.summary ?? null);
-  });
+export function createBookmark(input: BookmarkInput): number {
+  return withUrlClashAsValidation(() =>
+    transaction(() => {
+      const data = validate(input);
+      const timestamp = now();
+      const id = run(
+        `INSERT INTO bookmarks (title, title_key, url, normalized_url, description_md, favicon_url, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        data.title,
+        keyOf(data.title),
+        data.url,
+        data.normalizedUrl,
+        data.descriptionMd,
+        data.faviconUrl,
+        input.userId,
+        input.userId,
+        timestamp,
+        timestamp,
+      ).lastInsertRowid;
+      replaceBookmarkTags(id, data.tags);
+      recordBookmarkRevision(id, input, input.summary ?? "作成");
+      return id;
+    }),
+  );
+}
+
+/** 更新する。lockVersion を指定した場合、最新の版と一致しなければ StaleError（他の人が先に更新している） */
+export function updateBookmark(id: number, input: BookmarkInput, lockVersion?: number) {
+  withUrlClashAsValidation(() =>
+    transaction(() => {
+      if (!get("SELECT 1 FROM bookmarks WHERE id = ?", id)) throw new NotFoundError("bookmark not found");
+      const data = validate(input, id);
+      const result =
+        lockVersion === undefined
+          ? run(
+              `UPDATE bookmarks SET title = ?, title_key = ?, url = ?, normalized_url = ?, description_md = ?, favicon_url = ?, lock_version = lock_version + 1, updated_by = ?, updated_at = ?
+               WHERE id = ?`,
+              data.title,
+              keyOf(data.title),
+              data.url,
+              data.normalizedUrl,
+              data.descriptionMd,
+              data.faviconUrl,
+              input.userId,
+              now(),
+              id,
+            )
+          : run(
+              `UPDATE bookmarks SET title = ?, title_key = ?, url = ?, normalized_url = ?, description_md = ?, favicon_url = ?, lock_version = lock_version + 1, updated_by = ?, updated_at = ?
+               WHERE id = ? AND lock_version = ?`,
+              data.title,
+              keyOf(data.title),
+              data.url,
+              data.normalizedUrl,
+              data.descriptionMd,
+              data.faviconUrl,
+              input.userId,
+              now(),
+              id,
+              lockVersion,
+            );
+      if (result.changes === 0) throw new StaleError();
+      replaceBookmarkTags(id, data.tags);
+      recordBookmarkRevision(id, input, input.summary ?? null);
+    }),
+  );
 }
 
 /** 削除する（Wiki の他のデータと同じく、行ごと削除する） */
 export function deleteBookmark(id: number) {
-  if (!get("SELECT 1 FROM bookmarks WHERE id = ?", id)) throw new NotFoundError("bookmark not found");
   transaction(() => {
+    if (!get("SELECT 1 FROM bookmarks WHERE id = ?", id)) throw new NotFoundError("bookmark not found");
     run("DELETE FROM bookmarks WHERE id = ?", id);
     deleteUnusedTags();
   });
@@ -344,26 +383,32 @@ export const getBookmarkRevision = (bookmarkId: number, number: number): Bookmar
 
 /** 過去の版の内容に戻す（新しい版として保存される）。URL が他のリンクと重複するときは ValidationError。変更があれば true、既に同じ内容なら false */
 export function restoreBookmarkRevision(bookmarkId: number, number: number, userId: number | null): boolean {
-  const bookmark = getBookmark(bookmarkId);
-  const revision = getBookmarkRevision(bookmarkId, number);
-  if (!bookmark || !revision) throw new NotFoundError("revision not found");
-  // 今の内容と同じなら何もしない（版も更新日時・更新者も変えない）
-  if (
-    revision.url === bookmark.url &&
-    revision.title === bookmark.title &&
-    revision.descriptionMd === bookmark.descriptionMd &&
-    sameTags(revision.tags.join(","), bookmark.tags.map((t) => t.name).join(","))
-  )
-    return false;
-  updateBookmark(bookmarkId, {
-    url: revision.url,
-    title: revision.title,
-    descriptionMd: revision.descriptionMd,
-    tags: revision.tags.join(","),
-    // URL が変わるなら、今のサイトのファビコンは合わないので外す
-    faviconUrl: revision.url === bookmark.url ? (bookmark.faviconUrl ?? "") : "",
-    userId,
-    summary: `第${revision.number}版に復元`,
+  return transaction(() => {
+    const bookmark = getBookmark(bookmarkId);
+    const revision = getBookmarkRevision(bookmarkId, number);
+    if (!bookmark || !revision) throw new NotFoundError("revision not found");
+    // 今の内容と同じなら何もしない（版も更新日時・更新者も変えない）
+    if (
+      revision.url === bookmark.url &&
+      revision.title === bookmark.title &&
+      revision.descriptionMd === bookmark.descriptionMd &&
+      sameTags(revision.tags.join(","), bookmark.tags.map((t) => t.name).join(","))
+    )
+      return false;
+    updateBookmark(
+      bookmarkId,
+      {
+        url: revision.url,
+        title: revision.title,
+        descriptionMd: revision.descriptionMd,
+        tags: revision.tags.join(","),
+        // URL が変わるなら、今のサイトのファビコンは合わないので外す
+        faviconUrl: revision.url === bookmark.url ? (bookmark.faviconUrl ?? "") : "",
+        userId,
+        summary: `第${revision.number}版に復元`,
+      },
+      bookmark.lockVersion,
+    );
+    return true;
   });
-  return true;
 }

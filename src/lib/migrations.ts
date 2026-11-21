@@ -276,6 +276,11 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE sessions ADD COLUMN last_seen_at TEXT;
   `,
+  // セッション期限切れ掃除用の索引と、リンク集の楽観ロック用バージョン
+  `
+  CREATE INDEX index_sessions_on_expires_at ON sessions(expires_at);
+  ALTER TABLE bookmarks ADD COLUMN lock_version INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** SQL だけでは書けない移行処理。キーは MIGRATIONS の添字で、その SQL の直後（初期データ投入の後）に実行する */

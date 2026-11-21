@@ -1,5 +1,5 @@
 import { all, get, run, transaction } from "./db";
-import { ValidationError } from "./errors";
+import { NotFoundError, ValidationError } from "./errors";
 import { keyOf, now, squish } from "./text";
 
 export interface Folder {
@@ -115,30 +115,51 @@ function validate(input: FolderInput, id?: number) {
   return name;
 }
 
+const FOLDER_NAME_CLASH = "フォルダ名は同じ場所に既に存在します";
+
+function withFolderClashAsValidation<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    const sqlite = error as { errcode?: number; message?: string };
+    if (sqlite.errcode === 2067 && sqlite.message?.includes("folders")) throw new ValidationError([FOLDER_NAME_CLASH]);
+    throw error;
+  }
+}
+
 export function createFolder(input: FolderInput): number {
-  const name = validate(input);
-  const timestamp = now();
-  return run(
-    "INSERT INTO folders (name, name_key, parent_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-    name,
-    keyOf(name),
-    input.parentId,
-    input.position,
-    timestamp,
-    timestamp,
-  ).lastInsertRowid;
+  return withFolderClashAsValidation(() =>
+    transaction(() => {
+      const name = validate(input);
+      const timestamp = now();
+      return run(
+        "INSERT INTO folders (name, name_key, parent_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        name,
+        keyOf(name),
+        input.parentId,
+        input.position,
+        timestamp,
+        timestamp,
+      ).lastInsertRowid;
+    }),
+  );
 }
 
 export function updateFolder(id: number, input: FolderInput) {
-  const name = validate(input, id);
-  run(
-    "UPDATE folders SET name = ?, name_key = ?, parent_id = ?, position = ?, updated_at = ? WHERE id = ?",
-    name,
-    keyOf(name),
-    input.parentId,
-    input.position,
-    now(),
-    id,
+  withFolderClashAsValidation(() =>
+    transaction(() => {
+      if (!getFolder(id)) throw new NotFoundError("folder not found");
+      const name = validate(input, id);
+      run(
+        "UPDATE folders SET name = ?, name_key = ?, parent_id = ?, position = ?, updated_at = ? WHERE id = ?",
+        name,
+        keyOf(name),
+        input.parentId,
+        input.position,
+        now(),
+        id,
+      );
+    }),
   );
 }
 

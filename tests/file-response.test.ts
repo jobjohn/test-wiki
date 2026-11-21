@@ -72,6 +72,18 @@ describe("アップロードファイルの配信", () => {
     expect(pdf.headers.get("content-type")).toBe("application/pdf");
     expect(pdf.headers.get("content-security-policy")).toBeNull();
     await pdf.body?.cancel();
+
+    // 中身が PDF / PNG でないのに偽装された場合はダウンロードへフォールバックし sandbox を付ける
+    const fakePdf = uploadResponse(await store("<html><script>alert(1)</script></html>", "fake.pdf", "application/pdf"));
+    expect(fakePdf.headers.get("content-type")).toBe("application/octet-stream");
+    expect(fakePdf.headers.get("content-disposition")).toMatch(/^attachment;/);
+    expect(fakePdf.headers.get("content-security-policy")).toContain("sandbox");
+    await fakePdf.body?.cancel();
+
+    const fakePng = uploadResponse(await store("<svg onload=alert(1)/>", "fake.png", "image/png"));
+    expect(fakePng.headers.get("content-type")).toBe("application/octet-stream");
+    expect(fakePng.headers.get("content-disposition")).toMatch(/^attachment;/);
+    await fakePng.body?.cancel();
   });
 
   it("実ファイルがなければ 404", async () => {

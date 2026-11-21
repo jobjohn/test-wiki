@@ -44,7 +44,11 @@ export async function savePageAction(_prev: FormState, data: FormData): Promise<
       redirect("/");
     }
     if (error instanceof StaleError && id !== null) {
-      const latest = getPage(id)!;
+      const latest = getPage(id);
+      if (!latest) {
+        await setFlash("alert", "ページが見つかりません（削除された可能性があります）。");
+        redirect("/");
+      }
       return {
         errors: ["他のユーザーがこのページを先に更新しました。最新の内容を確認し、あなたの編集内容を反映してから保存してください。"],
         values: values(data, FIELDS),
@@ -102,8 +106,14 @@ export async function restoreRevisionAction(pageId: number, number: number) {
     );
     redirect(`/pages/${pageId}`);
   } catch (error) {
-    if (error instanceof ValidationError || error instanceof NotFoundError) {
-      await setFlash("alert", error instanceof ValidationError ? `復元できませんでした: ${error.messages.join("、")}` : "版が見つかりません。");
+    if (error instanceof ValidationError || error instanceof NotFoundError || error instanceof StaleError) {
+      const message =
+        error instanceof ValidationError
+          ? `復元できませんでした: ${error.messages.join("、")}`
+          : error instanceof StaleError
+            ? "他のユーザーがこのページを同時に更新したため復元できませんでした。もう一度お試しください。"
+            : "版が見つかりません。";
+      await setFlash("alert", message);
       redirect(`/pages/${pageId}`);
     }
     throw error;
