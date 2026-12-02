@@ -15,10 +15,14 @@ updates:
       # 実行環境（Node 22）の型定義なので、メジャーは Node の更新と合わせて上げる
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
-      # typescript-eslint 8.x が typescript <6.1.0 までしか対応していない（7.x だと npm ci が ERESOLVE で失敗する）。
-      # typescript-eslint が新しいメジャーに対応したら、この ignore を外して一緒に上げる
+      # `typescript` は ESLint（typescript-eslint）が読む TypeScript 6.0 の API。
+      # 6.1 以上は peer 依存が外れ、7 系は API がないため npm ci が失敗する。
+      # 型チェックと next build の tsc は @typescript/native（TypeScript 7）を使う。
+      # typescript-eslint が TypeScript 7 に対応したら、この ignore とエイリアスを外して上げる。
       - dependency-name: typescript
         update-types: [version-update:semver-major]
+      - dependency-name: "@typescript/typescript6"
+        update-types: [version-update:semver-minor, version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
