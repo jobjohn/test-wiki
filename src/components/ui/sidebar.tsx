@@ -16,7 +16,12 @@ import { PanelLeftIcon } from "lucide-react";
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-const SIDEBAR_WIDTH = "16rem";
+const SIDEBAR_WIDTH_COOKIE_NAME = "sidebar_width";
+// 幅は px。レールをドラッグして変える。SIDEBAR_COLLAPSE_AT より細くするとアイコン表示になる
+const SIDEBAR_WIDTH = 256;
+const SIDEBAR_WIDTH_MIN = 192;
+const SIDEBAR_WIDTH_MAX = 480;
+const SIDEBAR_COLLAPSE_AT = 120;
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
@@ -29,7 +34,11 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  width: number;
+  setWidth: (width: number) => void;
 };
+
+const clampWidth = (width: number) => Math.round(Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, width)));
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 
@@ -46,6 +55,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  defaultWidth = SIDEBAR_WIDTH,
   className,
   style,
   children,
@@ -54,6 +64,7 @@ function SidebarProvider({
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  defaultWidth?: number;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
@@ -76,6 +87,13 @@ function SidebarProvider({
     },
     [setOpenProp, open],
   );
+
+  const [width, _setWidth] = React.useState(() => clampWidth(defaultWidth));
+  const setWidth = React.useCallback((value: number) => {
+    const next = clampWidth(value);
+    _setWidth(next);
+    document.cookie = `${SIDEBAR_WIDTH_COOKIE_NAME}=${next}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
+  }, []);
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
@@ -108,8 +126,10 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      width,
+      setWidth,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, width, setWidth],
   );
 
   return (
@@ -118,7 +138,7 @@ function SidebarProvider({
         data-slot="sidebar-wrapper"
         style={
           {
-            "--sidebar-width": SIDEBAR_WIDTH,
+            "--sidebar-width": `${width}px`,
             "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
             ...style,
           } as React.CSSProperties
@@ -198,7 +218,7 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "transition-[width] duration-200 ease-linear relative w-(--sidebar-width) bg-transparent",
+          "transition-[width] duration-200 ease-linear in-data-sidebar-resizing:transition-none relative w-(--sidebar-width) bg-transparent",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -210,7 +230,7 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear in-data-sidebar-resizing:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -253,21 +273,74 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
   );
 }
 
-function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar();
+/** 幅を変える区切り。ドラッグで幅を変え、細くするとアイコン表示になる。クリック・Enter で開閉、←→ で幅を変える */
+// shortcut: side="left" だけを想定（右側のサイドバーは使っていない）。右に置くときはドラッグ量の向きを逆にする
+function SidebarRail({ className, ...props }: React.ComponentProps<"div">) {
+  const { toggleSidebar, open, setOpen, width, setWidth } = useSidebar();
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault(); // 文字の選択を始めない
+    const rail = event.currentTarget;
+    rail.setPointerCapture(event.pointerId);
+    const left = rail.closest("[data-slot=sidebar-container]")?.getBoundingClientRect().left ?? 0;
+    const startX = event.clientX;
+    const startWidth = width; // アイコン表示にしたら、開き直したときにこの幅へ戻す
+    const root = document.documentElement;
+    let moved = false;
+    const onMove = (e: PointerEvent) => {
+      if (!moved && Math.abs(e.clientX - startX) < 4) return; // 小さなぶれはクリックとして扱う
+      moved = true;
+      root.dataset.sidebarResizing = "";
+      const next = e.clientX - left;
+      if (next < SIDEBAR_COLLAPSE_AT) {
+        setOpen(false);
+        setWidth(startWidth);
+      } else {
+        setOpen(true);
+        setWidth(next);
+      }
+    };
+    const onEnd = () => {
+      rail.removeEventListener("pointermove", onMove);
+      rail.removeEventListener("pointerup", onEnd);
+      rail.removeEventListener("pointercancel", onEnd);
+      delete root.dataset.sidebarResizing;
+      if (!moved) toggleSidebar();
+    };
+    rail.addEventListener("pointermove", onMove);
+    rail.addEventListener("pointerup", onEnd);
+    rail.addEventListener("pointercancel", onEnd);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Enter" || event.key === " ") toggleSidebar();
+    else if (event.key === "ArrowLeft") {
+      if (open && width <= SIDEBAR_WIDTH_MIN) setOpen(false);
+      else setWidth(width - 16);
+    } else if (event.key === "ArrowRight") {
+      if (open) setWidth(width + 16);
+      else setOpen(true);
+    } else return;
+    event.preventDefault();
+  };
 
   return (
-    <button
+    <div
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="サイドバーを開閉"
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title="サイドバーを開閉"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="サイドバーの幅"
+      aria-valuemin={0}
+      aria-valuemax={SIDEBAR_WIDTH_MAX}
+      aria-valuenow={open ? width : 0}
+      tabIndex={0}
+      title="ドラッグで幅を変更・クリックで開閉"
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
       className={cn(
-        "hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
-        "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
-        "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
+        "hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-ring in-data-sidebar-resizing:after:bg-sidebar-ring absolute inset-y-0 z-20 hidden w-4 cursor-col-resize touch-none outline-none transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
         "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
         "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",

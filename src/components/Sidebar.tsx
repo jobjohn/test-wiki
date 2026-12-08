@@ -17,6 +17,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -37,7 +38,7 @@ const NAV = [
   { href: "/trash", label: "ゴミ箱", icon: Trash2, match: (p: string) => p.startsWith("/trash"), editOnly: true },
 ];
 
-/** サイドバー（ナビゲーションと、フォルダ・ページのツリー）。スマートフォンではシートとして開く */
+/** サイドバー（ナビゲーションと、フォルダ・ページのツリー）。PC では右端のドラッグで幅を変え、閉じるとアイコン表示になる。スマートフォンではシートとして開く */
 export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree: TreeData | null; canEdit: boolean; loggedIn?: boolean } & ComponentProps<typeof SidebarRoot>) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
@@ -130,7 +131,7 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
   const hasContent = (folderChildren.get(null)?.length ?? 0) + (pagesByFolder.get(null)?.length ?? 0) > 0;
 
   return (
-    <SidebarRoot {...props}>
+    <SidebarRoot collapsible="icon" {...props}>
       <nav aria-label="サイドバー" className="flex h-full min-h-0 flex-1 flex-col">
         <SidebarContent>
         <SidebarGroup>
@@ -138,7 +139,7 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
             <SidebarMenu>
               {NAV.filter((item) => (canEdit || !("editOnly" in item)) && (loggedIn || !("loggedInOnly" in item))).map(({ href, label, icon: Icon, match }) => (
                 <SidebarMenuItem key={href}>
-                  <SidebarMenuButton asChild isActive={match(pathname)}>
+                  <SidebarMenuButton asChild isActive={match(pathname)} tooltip={label}>
                     <Link href={href} aria-current={match(pathname) ? "page" : undefined}>
                       <Icon aria-hidden />
                       <span>{label}</span>
@@ -150,7 +151,8 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
+        {/* アイコン表示ではツリーを隠す（フォルダ・ページのアイコンだけでは区別がつかない） */}
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
           <SidebarGroupLabel>ページ</SidebarGroupLabel>
           {canEdit && (
             <>
@@ -186,6 +188,7 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
         </SidebarGroup>
         </SidebarContent>
       </nav>
+      <SidebarRail />
     </SidebarRoot>
   );
 }

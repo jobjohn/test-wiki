@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { ShellFrame } from "@/components/ShellFrame";
 import { isSatisfiedUser } from "@/lib/access";
@@ -16,8 +17,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // 見せてよい人にだけサイドバーの内容（ページ名）を渡す（必須手続き未完了のユーザーには出さない）
   const tree = satisfied || settings.publicRead ? { folders: listFolders(), pages: listPageOutlines() } : null;
 
+  // サイドバーの開閉と幅（src/components/ui/sidebar.tsx が保存する Cookie。幅の範囲はそちらで丸める）
+  const jar = await cookies();
+  const sidebarWidth = Number(jar.get("sidebar_width")?.value) || undefined;
+
   return (
     <ShellFrame
+      sidebarOpen={jar.get("sidebar_state")?.value !== "false"}
+      sidebarWidth={sidebarWidth}
       wikiName={settings.wikiName}
       user={
         user && {

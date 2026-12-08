@@ -71,17 +71,21 @@ export function ShellFrame({
   user,
   tree,
   flash,
+  sidebarOpen = true,
+  sidebarWidth,
   children,
 }: {
   wikiName: string;
   user: ShellUser | null;
   tree: TreeData | null;
   flash: Flash | null;
+  sidebarOpen?: boolean;
+  sidebarWidth?: number;
   children: ReactNode;
 }) {
   return (
     <TooltipProvider>
-      <SidebarProvider className="flex-col" style={{ "--header-height": "3.5rem" } as CSSProperties}>
+      <SidebarProvider defaultOpen={sidebarOpen} defaultWidth={sidebarWidth} className="flex-col" style={{ "--header-height": "3.5rem" } as CSSProperties}>
         {/* キーボード操作で、ヘッダーとサイドバーを飛ばして本文へ移れるようにする（フォーカスしたときだけ見える） */}
         <a
           href="#main-content"
