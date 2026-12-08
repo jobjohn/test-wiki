@@ -91,9 +91,11 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
 
   const pageResult = (verb: string, id: number): CallToolResult => {
     const page = getPage(id)!;
-    const revision = latestRevision(id)?.number ?? null;
-    const result = { id, revision, lockVersion: page.lockVersion, url: pageUrl(origin, id) };
-    return ok(`ページを${verb}しました。id: ${id} / 版: ${revision ?? "-"} / lockVersion: ${page.lockVersion}\nURL: ${result.url}`, result);
+    const latest = latestRevision(id);
+    const revision = latest?.number ?? null;
+    const version = latest?.version ?? null;
+    const result = { id, revision, version, lockVersion: page.lockVersion, url: pageUrl(origin, id) };
+    return ok(`ページを${verb}しました。id: ${id} / 版: ${version ? `v${version}` : "-"} / lockVersion: ${page.lockVersion}\nURL: ${result.url}`, result);
   };
 
   registerWrite(

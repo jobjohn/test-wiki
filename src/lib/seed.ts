@@ -85,7 +85,7 @@ export function seedFreshDatabase(db: DatabaseSync) {
   const insertFolder = db.prepare("INSERT INTO folders (name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?)");
   const insertPage = db.prepare("INSERT INTO pages (title, title_key, body, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
   const insertRevision = db.prepare(
-    "INSERT INTO revisions (page_id, number, title, body, summary, tags, folder_id, created_at) VALUES (?, 1, ?, ?, '初期ページ', ?, ?, ?)",
+    "INSERT INTO revisions (page_id, number, version, title, body, summary, tags, folder_id, created_at) VALUES (?, 1, '0.1.0', ?, ?, '初期ページ', ?, ?, ?)",
   );
   const insertTag = db.prepare("INSERT INTO tags (name, name_key) VALUES (?, ?) ON CONFLICT(name_key) DO NOTHING");
   const selectTag = db.prepare("SELECT id FROM tags WHERE name_key = ?");

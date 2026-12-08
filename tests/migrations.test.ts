@@ -115,6 +115,19 @@ describe("マイグレーション", () => {
     ]);
   });
 
+  it("ページの版番号を足し、既存の第 N 版を 0.1.(N-1) にする", () => {
+    const db = new DatabaseSync(":memory:");
+    const index = MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN version"));
+    expect(index).toBeGreaterThan(MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN lock_version")));
+    for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
+    db.prepare("INSERT INTO pages (title, title_key, created_at, updated_at) VALUES ('P', 'p', 't', 't')").run();
+    db.prepare("INSERT INTO revisions (page_id, number, title, body, created_at) VALUES (1, 1, 'P', '', 't'), (1, 2, 'P', '', 't'), (1, 3, 'P', '', 't')").run();
+
+    db.exec(MIGRATIONS[index]);
+
+    expect(db.prepare("SELECT version FROM revisions ORDER BY number").all().map((r) => r.version)).toEqual(["0.1.0", "0.1.1", "0.1.2"]);
+  });
+
   it("版にタグとフォルダの列を足す。既存の版は NULL（記録前の版）のまま残す", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON");
@@ -182,14 +195,15 @@ describe("マイグレーション", () => {
     expect(idx).toBeDefined();
   });
 
-  it("移行は追加の順に並ぶ（版のタグ・フォルダ → ファイルの鍵 → セッションの最終利用日時 → セッション索引とリンクの楽観ロック）", () => {
+  it("移行は追加の順に並ぶ（版のタグ・フォルダ → ファイルの鍵 → セッションの最終利用日時 → セッション索引とリンクの楽観ロック → ページの版番号）", () => {
     const at = (needle: string) => MIGRATIONS.findIndex((sql) => sql.includes(needle));
     const order = [
       at("ALTER TABLE revisions ADD COLUMN tags"),
       at("ADD COLUMN access_key"),
       at("ADD COLUMN last_seen_at"),
       at("index_sessions_on_expires_at"),
+      at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([MIGRATIONS.length - 4, MIGRATIONS.length - 3, MIGRATIONS.length - 2, MIGRATIONS.length - 1]);
+    expect(order).toEqual([5, 4, 3, 2, 1].map((n) => MIGRATIONS.length - n));
   });
 });

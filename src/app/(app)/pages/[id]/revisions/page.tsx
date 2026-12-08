@@ -48,7 +48,7 @@ export default async function RevisionsPage({ params }: { params: Promise<{ id: 
                 <TableRow key={revision.id}>
                   <TableCell>
                     <Button variant="link" asChild className="h-auto p-0">
-                      <Link href={`/pages/${page.id}/revisions/${revision.number}`}>第{revision.number}版</Link>
+                      <Link href={`/pages/${page.id}/revisions/${revision.number}`}>v{revision.version}</Link>
                     </Button>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{formatDateTime(revision.createdAt)}</TableCell>
@@ -69,7 +69,7 @@ export default async function RevisionsPage({ params }: { params: Promise<{ id: 
                       canEdit(user) && (
                         <ConfirmAction
                           action={restoreRevisionAction.bind(null, page.id, revision.number)}
-                          title={`第${revision.number}版に戻しますか？`}
+                          title={`v${revision.version} に戻しますか？`}
                           description={restoreDescription(restoreScope(revision))}
                           confirmLabel="この版に戻す"
                           trigger={

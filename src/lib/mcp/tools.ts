@@ -141,6 +141,7 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
         folder: pathOf(page.folderId),
         updatedAt: page.updatedAt,
         revision: revision?.number ?? null,
+        version: revision?.version ?? null,
         // update_page に渡す楽観ロックの値
         lockVersion: page.lockVersion,
         likes: likeCount(page.id),
@@ -149,7 +150,7 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
       const structured = { ...meta, body: content, offset, totalChars: page.body.length, hasMore, nextOffset: hasMore ? nextOffset : null };
       const text = [
         `# ${meta.title}`,
-        `id: ${meta.id} / 版: ${meta.revision ?? "-"} / lockVersion: ${meta.lockVersion} / 更新: ${formatDateTime(meta.updatedAt)}`,
+        `id: ${meta.id} / 版: ${meta.version ? `v${meta.version}` : "-"} / lockVersion: ${meta.lockVersion} / 更新: ${formatDateTime(meta.updatedAt)}`,
         `フォルダ: ${meta.folder || "（なし）"} / タグ: ${meta.tags.join(", ") || "（なし）"} / いいね!: ${meta.likes}`,
         `URL: ${meta.url}`,
         "",
@@ -206,11 +207,12 @@ export function createMcpServer(origin: string, auth?: McpAuth): McpServer {
         pageId: r.pageId,
         pageTitle: r.pageTitle,
         revision: r.number,
+        version: r.version,
         author: r.userName,
         createdAt: r.createdAt,
         summary: r.summary,
       }));
-      const lines = changes.map((c) => `- ${formatDateTime(c.createdAt)} [${c.pageId}] ${c.pageTitle} 第${c.revision}版 ${c.author ?? "（不明）"}${c.summary ? ` — ${c.summary}` : ""}`);
+      const lines = changes.map((c) => `- ${formatDateTime(c.createdAt)} [${c.pageId}] ${c.pageTitle} v${c.version} ${c.author ?? "（不明）"}${c.summary ? ` — ${c.summary}` : ""}`);
       return ok([`最近の更新: ${changes.length} 件`, ...lines].join("\n"), { changes });
     },
   );

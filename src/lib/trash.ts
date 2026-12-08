@@ -21,6 +21,8 @@ interface PagePayload {
   page: { title: string; body: string; folder_id: number | null; position: number; lock_version: number; created_at: string; updated_at: string };
   revisions: {
     number: number;
+    /** 版番号。これを記録する前の退避データには無い */
+    version?: string;
     title: string;
     body: string;
     summary: string | null;
@@ -80,7 +82,7 @@ export function trashPage(id: number, userId: number | null) {
     const page = get<PagePayload["page"] & { id: number }>("SELECT * FROM pages WHERE id = ?", id);
     if (!page) throw new NotFoundError("page not found");
     const revisions = all<PagePayload["revisions"][number]>(
-      "SELECT number, title, body, summary, source, tags, folder_id, user_id, created_at FROM revisions WHERE page_id = ? ORDER BY number",
+      "SELECT number, version, title, body, summary, source, tags, folder_id, user_id, created_at FROM revisions WHERE page_id = ? ORDER BY number",
       id,
     ).map((r) => ({
       number: r.number,
@@ -263,10 +265,12 @@ function restorePage(id: number, { page, revisions, tags, likes = [] }: PagePayl
   );
   for (const r of revisions) {
     run(
-      "INSERT INTO revisions (page_id, user_id, number, title, body, summary, source, tags, folder_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO revisions (page_id, user_id, number, version, title, body, summary, source, tags, folder_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       userExists(r.user_id),
       r.number,
+      // 版番号を持たない古い退避データは、移行と同じく第 N 版を 0.1.(N-1) と読み替える
+      r.version || `0.1.${r.number - 1}`,
       r.title,
       r.body,
       r.summary,

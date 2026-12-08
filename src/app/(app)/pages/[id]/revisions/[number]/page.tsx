@@ -50,7 +50,7 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
           ]}
         />
         <PageTitle>
-          {revision.title} <Badge variant="secondary">第{revision.number}版</Badge>
+          {revision.title} <Badge variant="secondary">v{revision.version}</Badge>
         </PageTitle>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1">
@@ -81,7 +81,7 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
         {canEdit(user) && !isCurrent && (
           <ConfirmAction
             action={restoreRevisionAction.bind(null, page.id, revision.number)}
-            title={`第${revision.number}版に戻しますか？`}
+            title={`v${revision.version} に戻しますか？`}
             description={restoreDescription(scope)}
             confirmLabel="この版に戻す"
             trigger={
@@ -95,14 +95,14 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
         {previous && (
           <Button variant="outline" asChild>
             <Link href={`/pages/${page.id}/revisions/${previous.number}`}>
-              <ArrowLeft aria-hidden />第{previous.number}版
+              <ArrowLeft aria-hidden />v{previous.version}
             </Link>
           </Button>
         )}
         {next && (
           <Button variant="outline" asChild>
             <Link href={`/pages/${page.id}/revisions/${next.number}`}>
-              第{next.number}版
+              v{next.version}
               <ArrowRight aria-hidden />
             </Link>
           </Button>

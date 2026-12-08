@@ -90,7 +90,7 @@ test.describe.serial("スモークテスト", () => {
     await expect(page.getByText("編集後の本文です。")).toBeVisible();
 
     await page.goto(`/pages/${pageId}/revisions`);
-    await expect(page.getByRole("link", { name: /^第\d+版$/ })).toHaveCount(2);
+    await expect(page.getByRole("link", { name: /^v\d+\.\d+\.\d+$/ })).toHaveCount(2);
   });
 
   test("ページにいいね!を付けて外せ、再読み込みしても数が残る", async () => {
@@ -150,7 +150,7 @@ test.describe.serial("スモークテスト", () => {
     await page.goto(`/pages/${pageId}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     await page.goto(`/pages/${pageId}/revisions`);
-    await expect(page.getByRole("link", { name: /^第\d+版$/ })).toHaveCount(2);
+    await expect(page.getByRole("link", { name: /^v\d+\.\d+\.\d+$/ })).toHaveCount(2);
   });
 
   test("CSP の違反がない", async () => {

@@ -6,7 +6,7 @@ import { guardAction } from "@/lib/access";
 import { NotFoundError, StaleError, ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { type FormState, int, optionalId, positionField, str, values } from "@/lib/form";
-import { createPage, getPage, restoreRevision, tagList, updatePage } from "@/lib/pages";
+import { createPage, getPage, restoreRevision, tagList, updatePage, VERSION_BUMPS, type VersionBump } from "@/lib/pages";
 import { safePurge, TRASH_RETENTION_DAYS, trashPage } from "@/lib/trash";
 
 const FIELDS = ["title", "body", "folderId", "position", "tags", "summary"];
@@ -23,6 +23,8 @@ export async function savePageAction(_prev: FormState, data: FormData): Promise<
     position: int(data, "position"),
     tags: str(data, "tags"),
     summary: str(data, "summary"),
+    // 知らない値はパッチとして扱う
+    bump: VERSION_BUMPS.find((b) => b === str(data, "bump")) ?? ("patch" as VersionBump),
     userId: guard.user.id,
   };
 
@@ -98,11 +100,11 @@ export async function restoreRevisionAction(pageId: number, number: number) {
     redirect(`/pages/${pageId}`);
   }
   try {
-    const { relinkedPages } = restoreRevision(pageId, number, guard.user.id);
+    const { relinkedPages, version } = restoreRevision(pageId, number, guard.user.id);
     revalidatePath("/", "layout");
     await setFlash(
       "notice",
-      relinkedPages ? `第${number}版の内容に復元しました。リンクしていた ${relinkedPages} ページのリンクもこのタイトルに書き換えました。` : `第${number}版の内容に復元しました。`,
+      relinkedPages ? `v${version} の内容に復元しました。リンクしていた ${relinkedPages} ページのリンクもこのタイトルに書き換えました。` : `v${version} の内容に復元しました。`,
     );
     redirect(`/pages/${pageId}`);
   } catch (error) {

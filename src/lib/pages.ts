@@ -24,10 +24,25 @@ export interface Tag {
 
 export type RevisionSource = "mcp" | null;
 
+export const VERSION_BUMPS = ["patch", "minor", "major"] as const;
+export type VersionBump = (typeof VERSION_BUMPS)[number];
+
+/** 次の版番号（major.minor.patch）。最初の版は 0.1.0 */
+export function nextVersion(previous: string | undefined, bump: VersionBump = "patch"): string {
+  if (!previous) return "0.1.0";
+  const [major, minor, patch] = previous.split(".").map(Number);
+  if (bump === "major") return `${major + 1}.0.0`;
+  if (bump === "minor") return `${major}.${minor + 1}.0`;
+  return `${major}.${minor}.${patch + 1}`;
+}
+
 export interface Revision {
   id: number;
   pageId: number;
+  /** 通し番号（URL に使う） */
   number: number;
+  /** 表示用の版番号（major.minor.patch） */
+  version: string;
   title: string;
   body: string;
   summary: string | null;
@@ -174,6 +189,8 @@ export interface PageInput {
   position: number;
   tags: string;
   summary?: string;
+  /** 版番号の上げ方（既定はパッチ）。作成時は使わない（最初の版は 0.1.0） */
+  bump?: VersionBump;
   userId: number | null;
   /** MCP 経由の書き込みなら "mcp"（履歴に残す）。画面からは指定しない */
   source?: "mcp";
@@ -212,14 +229,16 @@ function validate(input: PageInput, id?: number) {
 }
 
 /** 版を記録する。タグはタグ付けを保存した後の内容（tagList）を記録するので、replaceTags の後に呼ぶ */
-function recordRevision(pageId: number, title: string, body: string, summary: string | undefined, userId: number | null, source: RevisionSource = null) {
-  const next = (get<{ n: number | null }>("SELECT MAX(number) AS n FROM revisions WHERE page_id = ?", pageId)!.n ?? 0) + 1;
+function recordRevision(pageId: number, title: string, body: string, summary: string | undefined, userId: number | null, source: RevisionSource = null, bump: VersionBump = "patch") {
+  const last = get<{ number: number; version: string }>("SELECT number, version FROM revisions WHERE page_id = ? ORDER BY number DESC LIMIT 1", pageId);
+  const next = (last?.number ?? 0) + 1;
   const { folder_id } = get<{ folder_id: number | null }>("SELECT folder_id FROM pages WHERE id = ?", pageId)!;
   run(
-    "INSERT INTO revisions (page_id, user_id, number, title, body, summary, source, tags, folder_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO revisions (page_id, user_id, number, version, title, body, summary, source, tags, folder_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     pageId,
     userId,
     next,
+    nextVersion(last?.version, bump),
     title,
     body,
     summary?.trim() ? summary.trim().slice(0, 200) : null,
@@ -308,7 +327,7 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
       replaceTags(id, parseTagList(data.tags));
       // 表示順だけの変更では版を残さない
       const changed = title !== current.title || finalBody !== current.body || tagList(id) !== previousTags || data.folderId !== current.folderId;
-      if (changed) recordRevision(id, title, finalBody, data.summary, data.userId, data.source ?? null);
+      if (changed) recordRevision(id, title, finalBody, data.summary, data.userId, data.source ?? null, data.bump);
       if (finalBody !== current.body) writePageLinks(getDb(), id, finalBody);
       return { relinkedPages: renamed ? relinkRenamedPage(id, current.title, title, data.userId, data.source ?? null) : 0 };
     }),
@@ -326,6 +345,7 @@ interface RevisionRow {
   id: number;
   page_id: number;
   number: number;
+  version: string;
   title: string;
   body: string;
   summary: string | null;
@@ -343,6 +363,7 @@ const mapRevision = (row: RevisionRow): Revision => ({
   id: row.id,
   pageId: row.page_id,
   number: row.number,
+  version: row.version,
   title: row.title,
   body: row.body,
   summary: row.summary,
@@ -405,7 +426,7 @@ export function restoreRevision(pageId: number, number: number, userId: number |
   const revision = getRevision(pageId, number);
   if (!page || !revision) throw new NotFoundError("revision not found");
   const scope = restoreScope(revision);
-  return updatePage(
+  const result = updatePage(
     pageId,
     {
       title: revision.title,
@@ -413,11 +434,12 @@ export function restoreRevision(pageId: number, number: number, userId: number |
       folderId: scope === "full" ? revision.folderId : page.folderId,
       position: page.position,
       tags: scope === "titleAndBody" ? tagList(pageId) : revision.tags!,
-      summary: `第${revision.number}版に復元`,
+      summary: `v${revision.version} に復元`,
       userId,
     },
     page.lockVersion,
   );
+  return { ...result, version: revision.version };
 }
 
 // ---- 検索・リンク ----

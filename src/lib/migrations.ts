@@ -281,6 +281,11 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX index_sessions_on_expires_at ON sessions(expires_at);
   ALTER TABLE bookmarks ADD COLUMN lock_version INTEGER NOT NULL DEFAULT 0;
   `,
+  // ページの版番号を major.minor.patch にする。既存の版は第 N 版を 0.1.(N-1) と読み替える（保存の既定はパッチ）
+  `
+  ALTER TABLE revisions ADD COLUMN version TEXT NOT NULL DEFAULT '';
+  UPDATE revisions SET version = '0.1.' || (number - 1);
+  `,
 ];
 
 /** SQL だけでは書けない移行処理。キーは MIGRATIONS の添字で、その SQL の直後（初期データ投入の後）に実行する */

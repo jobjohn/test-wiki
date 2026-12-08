@@ -471,6 +471,17 @@ export function PageForm({
           />
         </Field>
 
+        {pageId !== null && (
+          <Field>
+            <FieldLabel htmlFor="bump">版番号の上げ方</FieldLabel>
+            <NativeSelect id="bump" name="bump" defaultValue="patch">
+              <NativeSelectOption value="patch">パッチ（0.1.0 → 0.1.1）: 誤字や小さな修正</NativeSelectOption>
+              <NativeSelectOption value="minor">マイナー（0.1.0 → 0.2.0）: 内容の追加・更新</NativeSelectOption>
+              <NativeSelectOption value="major">メジャー（0.1.0 → 1.0.0）: 大きな書き換え</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+        )}
+
       </FieldGroup>
       <div
         data-testid="save-bar"

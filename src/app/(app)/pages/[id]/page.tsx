@@ -60,7 +60,7 @@ export default async function PageView({ params }: Props) {
           </span>
           {revision && (
             <span className="inline-flex items-center gap-1">
-              <History className="size-3.5" aria-hidden /> 第{revision.number}版
+              <History className="size-3.5" aria-hidden /> v{revision.version}
             </span>
           )}
           {revision?.userName && (
