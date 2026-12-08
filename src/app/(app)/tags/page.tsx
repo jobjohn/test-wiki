@@ -3,9 +3,10 @@ import { Tag, Tags as TagsIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageTitle } from "@/components/PageTitle";
+import { TagGraph } from "@/components/TagGraph";
 import { Badge } from "@/components/ui/badge";
 import { requireAccess } from "@/lib/access";
-import { listTagsWithCounts } from "@/lib/pages";
+import { listTagsWithCounts, tagGraph } from "@/lib/pages";
 
 export const metadata: Metadata = { title: "タグ" };
 
@@ -15,6 +16,7 @@ export default async function TagsPage() {
   return (
     <div className="grid gap-5">
       <PageTitle icon={TagsIcon}>タグ</PageTitle>
+      {tags.length > 0 && <TagGraph data={tagGraph()} />}
       {tags.length ? (
         <div className="flex flex-wrap gap-2">
           {tags.map((tag) => (

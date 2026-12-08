@@ -161,6 +161,26 @@ export const findTagByName = (name: string): Tag | undefined => get<Tag>("SELECT
 export const pagesForTag = (tagId: number): Page[] =>
   all<PageRow>("SELECT p.* FROM pages p JOIN taggings tg ON tg.page_id = p.id WHERE tg.tag_id = ? ORDER BY p.title_key", tagId).map(mapPage);
 
+/** タグのグラフ表示用: ページとタグを点、タグ付けとページ間の Wiki リンクを線にする */
+export function tagGraph(): { nodes: { id: string; label: string; kind: "page" | "tag"; href: string }[]; links: [string, string][] } {
+  const pages = all<{ id: number; title: string }>("SELECT id, title FROM pages");
+  const tags = listTagsWithCounts();
+  const taggings = all<{ page_id: number; tag_id: number }>("SELECT page_id, tag_id FROM taggings");
+  const wikiLinks = all<{ source_id: number; target_id: number }>(
+    "SELECT DISTINCT l.source_id, p.id AS target_id FROM page_links l JOIN pages p ON p.title_key = l.target_key WHERE p.id != l.source_id",
+  );
+  return {
+    nodes: [
+      ...pages.map((p) => ({ id: `p${p.id}`, label: p.title, kind: "page" as const, href: `/pages/${p.id}` })),
+      ...tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: `/tags/${encodeURIComponent(t.name)}` })),
+    ],
+    links: [
+      ...taggings.map((t): [string, string] => [`p${t.page_id}`, `t${t.tag_id}`]),
+      ...wikiLinks.map((l): [string, string] => [`p${l.source_id}`, `p${l.target_id}`]),
+    ],
+  };
+}
+
 /** どこからも使われていないタグを消す（Wiki ページとリンク集で共有している） */
 export function deleteUnusedTags() {
   run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM taggings UNION SELECT tag_id FROM bookmark_taggings)");
