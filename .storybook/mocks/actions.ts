@@ -21,6 +21,7 @@ export const saveSettingsAction = noop;
 export const completeSetupAction = noop;
 export const deleteUploadAction = noopAction;
 export const saveUserAction = noop;
+export const importUsersAction = noop;
 export const deleteUserAction = noopAction;
 export const resetUserMfaAction = noopAction;
 export const saveBookmarkAction = noop;
