@@ -163,6 +163,78 @@ export function createUser(input: NewUser): number {
   );
 }
 
+export const IMPORT_MAX_ROWS = 200;
+
+/** RFC 4180 形式の CSV を行と列に分ける（ダブルクォート・改行入りの値・BOM に対応） */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const src = text.replace(/^\u{FEFF}/u, "");
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((v) => v.trim() !== ""));
+}
+
+/**
+ * CSV（1 行目は見出し: email, displayName, role, password）からユーザーをまとめて作る。
+ * 1 行でも不備があれば何も作らない。作ったユーザーには次回ログイン時のパスワード変更を求める
+ */
+export function importUsersCsv(text: string): number {
+  const [header, ...rows] = parseCsv(text);
+  const cols = (header ?? []).map((h) => h.trim());
+  const missing = ["email", "password"].filter((k) => !cols.includes(k));
+  if (missing.length) throw new ValidationError(`1 行目の見出しに ${missing.join("・")} の列がありません`);
+  if (!rows.length) throw new ValidationError("登録するユーザーがいません");
+  if (rows.length > IMPORT_MAX_ROWS) throw new ValidationError(`一度に登録できるのは ${IMPORT_MAX_ROWS} 人までです`);
+
+  const roleByName = new Map<string, Role>(Object.entries(ROLES).flatMap(([key, label]) => [[key, key as Role], [label, key as Role]]));
+  return transaction(() => {
+    const errors: string[] = [];
+    rows.forEach((cells, index) => {
+      const cell = (name: string) => (cells[cols.indexOf(name)] ?? "").trim();
+      const roleName = cell("role") || "general";
+      try {
+        createUser({
+          email: cell("email"),
+          displayName: cell("displayName"),
+          role: (roleByName.get(roleName) ?? roleName) as Role,
+          password: cells[cols.indexOf("password")] ?? "",
+          mustChangePassword: true,
+        });
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+        errors.push(...error.messages.map((m) => `${index + 2} 行目: ${m}`));
+      }
+    });
+    if (errors.length) throw new ValidationError(errors);
+    return rows.length;
+  });
+}
+
 /** 自分以外の、有効な管理者の数 */
 function adminCountExcluding(id: number): number {
   return get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id != ?", id)!.n;

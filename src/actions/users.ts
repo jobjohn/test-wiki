@@ -6,7 +6,7 @@ import { guardAction } from "@/lib/access";
 import { ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { bool, type FormState, optionalId, str, values } from "@/lib/form";
-import { createUser, deleteUser, disableMfa, getUser, type Role, type Status, updateUser } from "@/lib/users";
+import { createUser, deleteUser, disableMfa, getUser, importUsersCsv, type Role, type Status, updateUser } from "@/lib/users";
 
 const FIELDS = ["email", "displayName", "role", "status", "mustChangePassword"];
 
@@ -34,6 +34,24 @@ export async function saveUserAction(_prev: FormState, data: FormData): Promise<
   }
   revalidatePath("/", "layout");
   await setFlash("notice", `ユーザー「${input.email.trim()}」を${id === null ? "作成" : "更新"}しました。`);
+  redirect("/users");
+}
+
+export async function importUsersAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const guard = await guardAction("admin");
+  if ("error" in guard) return { errors: [guard.error] };
+
+  const file = data.get("file");
+  if (!(file instanceof File) || file.size === 0) return { errors: ["CSV ファイルを選んでください"] };
+  let count: number;
+  try {
+    count = importUsersCsv(await file.text());
+  } catch (error) {
+    if (error instanceof ValidationError) return { errors: error.messages };
+    throw error;
+  }
+  revalidatePath("/", "layout");
+  await setFlash("notice", `ユーザーを ${count} 人登録しました。`);
   redirect("/users");
 }
 

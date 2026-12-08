@@ -1,4 +1,4 @@
-import { Info, Pencil, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { FileUp, Info, Pencil, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteUserAction } from "@/actions/users";
@@ -28,12 +28,20 @@ export default async function UsersPage() {
           <PageTitle icon={Users}>管理者設定</PageTitle>
           <p className="mt-1 text-sm text-muted-foreground">ユーザーの追加・ロール（権限）の変更・無効化ができます。</p>
         </div>
-        <Button asChild>
-          <Link href="/users/new">
-            <UserPlus aria-hidden />
-            ユーザーを追加
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/users/import">
+              <FileUp aria-hidden />
+              CSV で一括登録
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href="/users/new">
+              <UserPlus aria-hidden />
+              ユーザーを追加
+            </Link>
+          </Button>
+        </div>
       </header>
 
       <Card className="py-2">

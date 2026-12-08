@@ -13,6 +13,8 @@ import {
   ensureDefaultAdmin,
   findUserByEmail,
   getUser,
+  importUsersCsv,
+  parseCsv,
   pendingMfaSecret,
   canEdit,
   isAdmin,
@@ -182,5 +184,39 @@ describe("二段階認証", () => {
     disableMfa(id);
     expect(getUser(id)?.mfaEnabled).toBe(false);
     expect(verifyMfaCode(id, totpAt(secret, step + 1))).toBe(false);
+  });
+});
+
+describe("CSV 一括登録", () => {
+  it("引用符・改行入りの値と BOM を読める", () => {
+    expect(parseCsv('\u{FEFF}a,b\r\n"x, ""y""","1\n2"\n\n')).toEqual([["a", "b"], ['x, "y"', "1\n2"]]);
+  });
+
+  it("全員を作り、ロールは日本語名も受け付け、パスワード変更を求める", () => {
+    const n = importUsersCsv("email,displayName,role,password\ncsv1@example.com,一 郎,管理者,password-1\ncsv2@example.com,,,password-2\n");
+    expect(n).toBe(2);
+    expect(findUserByEmail("csv1@example.com")).toMatchObject({ role: "admin", displayName: "一 郎", mustChangePassword: true });
+    expect(findUserByEmail("csv2@example.com")).toMatchObject({ role: "general" });
+    expect(loginId("csv2@example.com", "password-2")).toBe(findUserByEmail("csv2@example.com")!.id);
+  });
+
+  it("1 行でも不備があれば誰も作らず、行番号つきで全エラーを返す", () => {
+    const csv = "email,password\ncsv3@example.com,password-3\ncsv3@example.com,password-4\nbad,short\n";
+    let error: unknown;
+    try {
+      importUsersCsv(csv);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ValidationError);
+    const messages = (error as ValidationError).messages;
+    expect(messages).toContain("3 行目: このメールアドレスは既に使われています");
+    expect(messages.some((m) => m.startsWith("4 行目: メールアドレス"))).toBe(true);
+    expect(messages.some((m) => m.startsWith("4 行目: パスワード"))).toBe(true);
+    expect(findUserByEmail("csv3@example.com")).toBeUndefined();
+  });
+
+  it("見出しが足りなければ断る", () => {
+    expect(() => importUsersCsv("mail,pass\na@example.com,password-1")).toThrow(ValidationError);
   });
 });
