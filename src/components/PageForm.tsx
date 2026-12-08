@@ -4,6 +4,7 @@ import { Eye, Paperclip, Pencil, Save, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { toast } from "sonner";
 import { savePageAction } from "@/actions/pages";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,9 @@ export function PageForm({
 
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => previewAbortRef.current?.abort(), []);
 
   const dirty = isPageDirty({ title, body, folderId, position, tags, summary }, initial);
 
@@ -197,6 +201,9 @@ export function PageForm({
   };
 
   const showPreview = async () => {
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
     setTab("preview");
     setPreviewState("loading");
     try {
@@ -205,32 +212,44 @@ export function PageForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body }),
         credentials: "same-origin",
+        signal: controller.signal,
       });
-      if (!response.ok) throw new Error((await response.json()).error ?? response.statusText);
-      setPreviewHtml((await response.json()).html);
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error ?? response.statusText);
+      }
+      const json = (await response.json()) as { html: string };
+      if (controller.signal.aborted) return;
+      setPreviewHtml(json.html);
       setPreviewState("idle");
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setPreviewState("error");
     }
   };
 
   const showWrite = () => {
+    previewAbortRef.current?.abort();
     setTab("write");
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const uploadFiles = async (files: File[]) => {
-    for (const file of files) {
-      const placeholder = `<!-- ${file.name} をアップロード中... -->`;
-      insertText(placeholder);
+    if (!files.length) return;
+    const entries = files.map((file, idx) => ({
+      file,
+      placeholder: `<!-- ${file.name} をアップロード中... (${idx + 1}) -->`,
+    }));
+    insertText(entries.map((e) => e.placeholder).join("\n"));
+    for (const { file, placeholder } of entries) {
       let replacement = "";
       try {
         const response = await uploadFile(file);
-        const json = await response.json();
+        const json = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(json.error ?? response.statusText);
         replacement = json.markdown;
       } catch (error) {
-        window.alert(`${file.name} のアップロードに失敗しました: ${error instanceof Error ? error.message : error}`);
+        toast.error(`${file.name} のアップロードに失敗しました: ${error instanceof Error ? error.message : String(error)}`);
       }
       setBody((prev) => prev.replace(`${placeholder}\n`, replacement ? `${replacement}\n` : "").replace(placeholder, replacement));
     }
@@ -451,6 +470,17 @@ export function PageForm({
             placeholder="例: 手順を追記"
           />
         </Field>
+
+        {pageId !== null && (
+          <Field>
+            <FieldLabel htmlFor="bump">版番号の上げ方</FieldLabel>
+            <NativeSelect id="bump" name="bump" defaultValue="patch">
+              <NativeSelectOption value="patch">パッチ（0.1.0 → 0.1.1）: 誤字や小さな修正</NativeSelectOption>
+              <NativeSelectOption value="minor">マイナー（0.1.0 → 0.2.0）: 内容の追加・更新</NativeSelectOption>
+              <NativeSelectOption value="major">メジャー（0.1.0 → 1.0.0）: 大きな書き換え</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+        )}
 
       </FieldGroup>
       <div

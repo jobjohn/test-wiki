@@ -14,6 +14,7 @@ export interface BookmarkListItem {
   url: string;
   descriptionMd: string;
   faviconUrl: string | null;
+  lockVersion?: number;
   createdByName: string | null;
   tags: { id: number; name: string }[];
 }

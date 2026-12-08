@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  allowAttempt,
   allowLoginAttempt,
   clientIpFrom,
   LOGIN_IP_LIMIT,
@@ -67,5 +68,24 @@ describe("ログイン試行の制限", () => {
     for (let i = 0; i < LOGIN_USER_LIMIT_WITH_IP.limit; i++)
       expect(allowLoginAttempt(`10.0.${Math.floor(i / 250)}.${i % 250}`, "a@example.com", at + i)).toBe(true);
     expect(allowLoginAttempt("10.9.9.9", "a@example.com", at + 1000)).toBe(false);
+  });
+
+  it("バケット掃除で、短い窓の呼び出しが長い窓の制限を消さない", () => {
+    const longKey = "long-window-victim";
+    const start = 2_000_000_000;
+    // 長い窓（10 分）で上限まで消費させる
+    expect(allowAttempt(longKey, 2, 10 * 60_000, start)).toBe(true);
+    expect(allowAttempt(longKey, 2, 10 * 60_000, start + 1)).toBe(true);
+    expect(allowAttempt(longKey, 2, 10 * 60_000, start + 2)).toBe(false);
+
+    // 上限直前まで短い窓（1 秒）のキーをためておく
+    for (let i = 0; i < 4990; i++) allowAttempt(`short-expired-${i}`, 1, 1000, start);
+    // 2 分後に短い窓（1 分）の呼び出しで 5000 件超の掃除を発火させる
+    const later = start + 2 * 60_000;
+    for (let i = 0; i < 20; i++) allowAttempt(`short-trigger-${i}`, 1, 60_000, later);
+    // 長い窓はまだ 8 分残っているので拒否されたまま
+    expect(allowAttempt(longKey, 2, 10 * 60_000, later + 1)).toBe(false);
+    resetAttempts(longKey);
+    for (let i = 0; i < 20; i++) resetAttempts(`short-trigger-${i}`);
   });
 });

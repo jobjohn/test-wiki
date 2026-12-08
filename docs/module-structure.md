@@ -114,7 +114,7 @@ flowchart LR
   format --> env
 ```
 
-依存のない単独モジュール: `color-mode`, `csp`, `diff`, `form`, `origin`, `params`, `utils`（`cn`）。
+依存のない単独モジュール: `color-mode`, `csp`, `diff`, `form`, `params`, `request`, `utils`（`cn`）。
 
 ### 検索とバックリンクの索引
 
@@ -156,11 +156,12 @@ flowchart LR
 
 | Route | 使う lib |
 | --- | --- |
-| `api/preview` | markdown, origin, session, users |
-| `api/uploads` | uploads, origin, session, users, errors |
+| `api/preview` | access, markdown, origin, request |
+| `api/uploads` | access, uploads, origin, rate-limit, errors |
 | `api/mcp` | mcp/handler |
-| `files/[id]/[name]` | uploads, file-response, session, settings |
+| `files/[id]/[name]` | access, uploads, file-response |
+| `files/k/[key]/[name]` | access, uploads, file-response |
 | `up` | db |
-| `(app)/wiki/[...title]` | pages, session, settings |
-| `(app)/pages/[id]/markdown` | pages, session, settings |
+| `(app)/wiki/[...title]` | access, pages, params |
+| `(app)/pages/[id]/markdown` | access, pages |
 | `proxy.ts`（ミドルウェア） | csp, env |

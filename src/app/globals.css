@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/inter";
 
 /* shadcn/ui の部品が使う状態バリアント（shadcn/tailwind.css と同じ定義） */
 @custom-variant data-open {
@@ -89,12 +90,13 @@
 
 
 /*
- * shadcn/ui のテーマ（CSS 変数方式）。プリセット b6rtA2I08（スタイル nova・角丸 none・ベース olive・テーマ green）の値。
+ * shadcn/ui のテーマ（CSS 変数方式）。プリセット b2DeEIOGm（スタイル rhea・角丸 default・ベース mist・テーマ green・フォント Inter）の値。
+ * ラテン文字は Inter、日本語は Noto Sans JP。
  *   --highlight / --highlight-foreground 差し色（Button・Badge・Alert の highlight / warning で使う）
  */
 
 @theme inline {
-  --font-sans: "Noto Sans JP Variable", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  --font-sans: "Inter Variable", "Noto Sans JP Variable", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --color-background: var(--background);
@@ -133,7 +135,7 @@
 
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
 
-  /* shadcn/ui の角丸の段階（プリセット b6rtA2I08: 角丸 none = 0） */
+  /* shadcn/ui の角丸の段階（プリセット b2DeEIOGm: 角丸 default = 0.625rem） */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -141,45 +143,52 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 }
 
 :root {
-  --radius: 0;
+  --radius: 0.625rem;
 
   /* メインカラー（テーマ green）と差し色 */
   --primary: oklch(0.527 0.154 150.069);
   --primary-foreground: oklch(0.982 0.018 155.826);
-  --highlight: oklch(0.394 0.023 107.4);
-  --highlight-foreground: oklch(0.988 0.003 106.5);
+  /* 差し色はベースカラー mist の 700（文字は 50） */
+  --highlight: oklch(0.378 0.015 216);
+  --highlight-foreground: oklch(0.987 0.002 197.1);
 
-  /* 面と文字は shadcn/ui のベースカラー「olive」（プリセット b6rtA2I08） */
+  /* 面と文字は shadcn/ui のベースカラー「mist」（プリセット b2DeEIOGm） */
   --background: oklch(1 0 0);
-  --foreground: oklch(0.153 0.006 107.1);
+  --foreground: oklch(0.148 0.004 228.8);
   --card: var(--background);
   --card-foreground: var(--foreground);
   --popover: var(--background);
   --popover-foreground: var(--foreground);
-  --secondary: oklch(0.966 0.005 106.5);
-  --secondary-foreground: oklch(0.228 0.013 107.4);
-  --muted: oklch(0.966 0.005 106.5);
-  /* 白地・muted 地のどちらでも WCAG AA（4.5:1）を満たす濃さ（元のプリセットは 0.58 で 4.25:1 だった） */
-  --muted-foreground: oklch(0.54 0.031 107.3);
-  --accent: oklch(0.966 0.005 106.5);
-  --accent-foreground: oklch(0.228 0.013 107.4);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.963 0.002 197.1);
+  /* 白地・muted 地のどちらでも WCAG AA（4.5:1）を満たす濃さ（元のプリセットは 0.56 で muted 地に 4.15:1 だった） */
+  --muted-foreground: oklch(0.53 0.021 213.5);
+  --accent: oklch(0.963 0.002 197.1);
+  --accent-foreground: oklch(0.218 0.008 223.9);
   /* 薄い赤の背景（destructive/10）に載せても 4.5:1 を満たす濃さ（元は 0.577 で 4:1） */
   --destructive: oklch(0.52 0.21 27.325);
-  --border: oklch(0.93 0.007 106.5);
-  --input: oklch(0.93 0.007 106.5);
-  --ring: oklch(0.737 0.021 106.9);
+  --border: oklch(0.925 0.005 214.3);
+  --input: oklch(0.925 0.005 214.3);
+  --ring: oklch(0.723 0.014 214.4);
 
-  --sidebar: oklch(0.988 0.003 106.5);
-  --sidebar-foreground: oklch(0.153 0.006 107.1);
+  --sidebar: oklch(0.987 0.002 197.1);
+  --sidebar-foreground: oklch(0.148 0.004 228.8);
   --sidebar-primary: oklch(0.627 0.194 149.214);
   --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
-  --sidebar-accent: oklch(0.966 0.005 106.5);
-  --sidebar-accent-foreground: oklch(0.228 0.013 107.4);
-  --sidebar-border: oklch(0.93 0.007 106.5);
-  --sidebar-ring: oklch(0.737 0.021 106.9);
+  --sidebar-accent: oklch(0.963 0.002 197.1);
+  --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
+  --sidebar-border: oklch(0.925 0.005 214.3);
+  --sidebar-ring: oklch(0.723 0.014 214.4);
 
   --link: var(--primary);
   --highlight-text: color-mix(in srgb, var(--highlight) 55%, var(--foreground));
@@ -194,6 +203,11 @@
   --hl-builtin: #953800;
   --hl-tag: #116329;
   --hl-meta: #6e7781;
+  --chart-1: oklch(0.845 0.143 164.978);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.596 0.145 163.225);
+  --chart-4: oklch(0.508 0.118 165.612);
+  --chart-5: oklch(0.432 0.095 166.913);
 }
 
 /* ダークモード（設定が「ダーク」、または「システムに合わせる」で OS がダークのとき）。
@@ -201,30 +215,30 @@
 :root {
   @variant dark {
     color-scheme: dark;
-    --background: oklch(0.153 0.006 107.1);
-    --foreground: oklch(0.988 0.003 106.5);
-    --card: oklch(0.228 0.013 107.4);
-    --popover: oklch(0.228 0.013 107.4);
-    --secondary: oklch(0.286 0.016 107.4);
-    --secondary-foreground: oklch(0.988 0.003 106.5);
-    --muted: oklch(0.286 0.016 107.4);
-    --muted-foreground: oklch(0.737 0.021 106.9);
-    --accent: oklch(0.286 0.016 107.4);
-    --accent-foreground: oklch(0.988 0.003 106.5);
+    --background: oklch(0.148 0.004 228.8);
+    --foreground: oklch(0.987 0.002 197.1);
+    --card: oklch(0.218 0.008 223.9);
+    --popover: oklch(0.218 0.008 223.9);
+    --secondary: oklch(0.274 0.006 286.033);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.275 0.011 216.9);
+    --muted-foreground: oklch(0.723 0.014 214.4);
+    --accent: oklch(0.275 0.011 216.9);
+    --accent-foreground: oklch(0.987 0.002 197.1);
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.58 0.031 107.3);
+    --ring: oklch(0.56 0.021 213.5);
     --primary: oklch(0.448 0.119 151.328);
-    --highlight: oklch(0.93 0.007 106.5);
-    --highlight-foreground: oklch(0.228 0.013 107.4);
-    --sidebar: oklch(0.228 0.013 107.4);
-    --sidebar-foreground: oklch(0.988 0.003 106.5);
+    --highlight: oklch(0.925 0.005 214.3);
+    --highlight-foreground: oklch(0.218 0.008 223.9);
+    --sidebar: oklch(0.218 0.008 223.9);
+    --sidebar-foreground: oklch(0.987 0.002 197.1);
     --sidebar-primary: oklch(0.723 0.219 149.579);
-    --sidebar-accent: oklch(0.286 0.016 107.4);
-    --sidebar-accent-foreground: oklch(0.988 0.003 106.5);
+    --sidebar-accent: oklch(0.275 0.011 216.9);
+    --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
     --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.58 0.031 107.3);
+    --sidebar-ring: oklch(0.56 0.021 213.5);
     /* リンクの文字は、暗い背景でも読めるよう明るい緑（テーマ green のダーク用の明るい色） */
     --link: oklch(0.723 0.219 149.579);
     --highlight-text: color-mix(in srgb, var(--highlight) 70%, #ffffff);

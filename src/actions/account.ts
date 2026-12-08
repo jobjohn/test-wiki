@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { guardAction } from "@/lib/access";
 import { ValidationError } from "@/lib/errors";
@@ -9,6 +10,9 @@ import { allowAttempt } from "@/lib/rate-limit";
 import { currentSessionId } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { changePassword, checkPassword, confirmMfa, disableMfa, regenerateBackupCodes, updateProfile, validatePassword } from "@/lib/users";
+
+const PASSWORD_CHECK_LIMIT = 10;
+const PASSWORD_CHECK_WINDOW = 3 * 60_000;
 
 export async function updateProfileAction(_prev: FormState, data: FormData): Promise<FormState> {
   const guard = await guardAction("read");
@@ -20,6 +24,7 @@ export async function updateProfileAction(_prev: FormState, data: FormData): Pro
       return { errors: error.messages, values: { email: str(data, "email"), displayName: str(data, "displayName") } };
     throw error;
   }
+  revalidatePath("/", "layout");
   await setFlash("notice", "プロフィールを更新しました。");
   redirect("/account");
 }
@@ -30,7 +35,7 @@ export async function changePasswordAction(_prev: FormState, data: FormData): Pr
   if ("error" in guard) return { errors: [guard.error] };
   const { user } = guard;
 
-  if (!allowAttempt(`password:${user.id}`, 10, 3 * 60_000)) {
+  if (!allowAttempt(`password:${user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW)) {
     return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
   }
   const current = str(data, "currentPassword");
@@ -52,7 +57,7 @@ export async function changePasswordAction(_prev: FormState, data: FormData): Pr
 export async function enableMfaAction(_prev: FormState, data: FormData): Promise<FormState> {
   const guard = await guardAction("read", { gate: false });
   if ("error" in guard) return { errors: [guard.error] };
-  if (!allowAttempt(`mfa-setup:${guard.user.id}`, 10, 3 * 60_000))
+  if (!allowAttempt(`mfa-setup:${guard.user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW))
     return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
 
   const codes = confirmMfa(guard.user.id, str(data, "code"));
@@ -63,6 +68,9 @@ export async function enableMfaAction(_prev: FormState, data: FormData): Promise
 export async function regenerateBackupCodesAction(_prev: FormState, data: FormData): Promise<FormState> {
   const guard = await guardAction("read");
   if ("error" in guard) return { errors: [guard.error] };
+  if (!allowAttempt(`password:${guard.user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW)) {
+    return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
+  }
   if (!guard.user.mfaEnabled || !checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
   return { backupCodes: regenerateBackupCodes(guard.user.id) };
 }
@@ -71,6 +79,9 @@ export async function disableMfaAction(_prev: FormState, data: FormData): Promis
   const guard = await guardAction("read");
   if ("error" in guard) return { errors: [guard.error] };
   if (getSettings().requireMfa) return { errors: ["この Wiki では二段階認証が必須のため無効にできません。"] };
+  if (!allowAttempt(`password:${guard.user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW)) {
+    return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
+  }
   if (!checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
   disableMfa(guard.user.id);
   await setFlash("notice", "二段階認証を無効にしました。");

@@ -14,6 +14,7 @@ import {
   listRevisions,
   listTagNames,
   listTagsWithCounts,
+  nextVersion,
   restoreDescription,
   restoreRevision,
   restoreScope,
@@ -60,6 +61,21 @@ describe("ページと履歴", () => {
     // タグの並びだけ違っても同じタグなら記録しない
     updatePage(id, input({ title: "履歴テスト", body: "two", position: 5, tags: "b, a", folderId: folder, userId }), getPage(id)!.lockVersion);
     expect(listRevisions(id)).toHaveLength(4);
+  });
+
+  it("版番号は 0.1.0 から始まり、保存時に選んだ上げ方（既定はパッチ）で上がる", () => {
+    expect(nextVersion(undefined)).toBe("0.1.0");
+    expect(nextVersion("1.2.3")).toBe("1.2.4");
+    expect(nextVersion("1.2.3", "minor")).toBe("1.3.0");
+    expect(nextVersion("1.2.3", "major")).toBe("2.0.0");
+
+    const id = createPage(input({ title: "版番号", body: "1" }));
+    const save = (body: string, bump?: PageInput["bump"]) => updatePage(id, input({ title: "版番号", body, bump }), getPage(id)!.lockVersion);
+    save("2");
+    save("3", "minor");
+    save("4", "major");
+    save("5");
+    expect(listRevisions(id).map((r) => r.version)).toEqual(["1.0.1", "1.0.0", "0.2.0", "0.1.1", "0.1.0"]);
   });
 
   it("改行コードを LF にそろえる", () => {
@@ -119,7 +135,7 @@ describe("ページと履歴", () => {
     updatePage(id, input({ title: "復元", body: "v2" }), getPage(id)!.lockVersion);
     restoreRevision(id, 1, null);
     expect(getPage(id)?.body).toBe("v1");
-    expect(latestRevision(id)).toMatchObject({ number: 3, summary: "第1版に復元" });
+    expect(latestRevision(id)).toMatchObject({ number: 3, version: "0.1.2", summary: "v0.1.0 に復元" });
     expect(getRevision(id, 2)?.body).toBe("v2");
   });
 
@@ -263,5 +279,12 @@ describe("改名とリンクの書き換え", () => {
     }
     expect(getPage(target)!.title).toBe("取り消し前");
     expect(getPage(source)!.body).toBe("[[取り消し前]]");
+  });
+
+  it("改名時に自身の本文内にある自己リンクも新しいタイトルへ書き換える", () => {
+    const id = createPage(input({ title: "自己リンク旧", body: "詳しくは [[自己リンク旧]] または [[自己リンク旧|ここ]]" }));
+    const res = updatePage(id, input({ title: "自己リンク新", body: getPage(id)!.body }), getPage(id)!.lockVersion);
+    expect(res).toEqual({ relinkedPages: 0 });
+    expect(getPage(id)!.body).toBe("詳しくは [[自己リンク新]] または [[自己リンク新|ここ]]");
   });
 });

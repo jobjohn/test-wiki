@@ -62,4 +62,11 @@ describe("Markdown", () => {
     expect(html).toContain('<img src="/files/1/a.png" alt="図">');
     expect(html).toContain('href="/files/2/b.pdf"');
   });
+
+  it("アプリ側の予約 ID（main-content）と見出しの id が衝突しないよう逃がす", () => {
+    const html = renderMarkdown("# main-content\n\n## main-content");
+    expect(html).not.toContain('id="main-content"');
+    expect(html).toContain('id="md-main-content"');
+    expect(html).toContain('id="main-content-1"');
+  });
 });

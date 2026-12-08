@@ -76,7 +76,48 @@ export async function guardAction(level: Level, options: { gate?: boolean } = {}
   return { user };
 }
 
-/** メタデータ（ページタイトル）を見せてよいか。未ログインの人に非公開ページのタイトルを漏らさないため */
+/** 必須の手続き（初期設定・初回パスワード変更・MFA 必須設定）を終えているログイン済みユーザーか */
+export function isSatisfiedUser(user: User | null | undefined, settings: Settings): user is User {
+  return !!user && !pendingRequirement(user, settings);
+}
+
+/** Route Handler 用のアクセス制御。未ログイン（401）や必須手続き未完了・権限不足（403）を返す */
+export async function canAccessRoute(
+  level: "read" | "edit" = "read",
+): Promise<{ ok: true; user: User | null } | { ok: false; status: 401 | 403; error: string; redirectTo?: string }> {
+  const settings = getSettings();
+  const user = await getCurrentUser();
+
+  if (!user) {
+    if (level === "read" && settings.publicRead) return { ok: true, user: null };
+    return { ok: false, status: 401, error: "ログインが必要です。", redirectTo: "/login" };
+  }
+
+  const requirement = pendingRequirement(user, settings);
+  if (requirement) {
+    if (level === "read" && settings.publicRead) return { ok: true, user: null };
+    return {
+      ok: false,
+      status: 403,
+      error: "先に、必須の設定（初期設定・パスワード変更・二段階認証）を完了してください。",
+      redirectTo: requirement,
+    };
+  }
+
+  if (level === "edit" && !canEdit(user)) {
+    return { ok: false, status: 403, error: "この操作を行う権限がありません。" };
+  }
+  return { ok: true, user };
+}
+
+/** メタデータ（ページタイトル）を見せてよいか。未ログインや必須手続き未完了の人に非公開ページのタイトルを漏らさないため */
 export async function canViewContent(): Promise<boolean> {
-  return !!(await getCurrentUser()) || getSettings().publicRead;
+  const settings = getSettings();
+  if (settings.publicRead) return true;
+  return isSatisfiedUser(await getCurrentUser(), settings);
+}
+
+/** リンク集などログイン必須画面のメタデータを見せてよいか */
+export async function canViewPrivateContent(): Promise<boolean> {
+  return isSatisfiedUser(await getCurrentUser(), getSettings());
 }

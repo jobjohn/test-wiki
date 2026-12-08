@@ -12,7 +12,7 @@ import {
   restoreBookmarkRevision,
   updateBookmark,
 } from "@/lib/bookmarks";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, StaleError, ValidationError } from "@/lib/errors";
 import { createPage, deletePage, findTagByName, listTagNames, tagList, updatePage } from "@/lib/pages";
 import { createUser, deleteUser } from "@/lib/users";
 
@@ -130,6 +130,15 @@ describe("リンクの登録・更新・削除", () => {
   it("存在しないリンクの更新・削除は NotFoundError", () => {
     expect(() => updateBookmark(999999, input({ url: "https://nf.example.com" }))).toThrow(NotFoundError);
     expect(() => deleteBookmark(999999)).toThrow(NotFoundError);
+  });
+
+  it("古い lockVersion を指定した更新は StaleError で拒否する", () => {
+    const id = createBookmark(input({ url: "https://lock.example.com", title: "v0" }));
+    expect(getBookmark(id)!.lockVersion).toBe(0);
+    updateBookmark(id, input({ url: "https://lock.example.com", title: "v1" }), 0);
+    expect(getBookmark(id)!.lockVersion).toBe(1);
+    expect(() => updateBookmark(id, input({ url: "https://lock.example.com", title: "v2" }), 0)).toThrow(StaleError);
+    expect(getBookmark(id)!.title).toBe("v1");
   });
 
   it("削除すると一覧から消え、同じ URL を登録し直せる", () => {

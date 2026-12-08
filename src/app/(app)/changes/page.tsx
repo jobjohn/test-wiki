@@ -50,7 +50,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <Button variant="link" asChild className="h-auto p-0">
-                          <Link href={`/pages/${revision.pageId}/revisions/${revision.number}`}>第{revision.number}版</Link>
+                          <Link href={`/pages/${revision.pageId}/revisions/${revision.number}`}>v{revision.version}</Link>
                         </Button>
                       </TableCell>
                       <TableCell>

@@ -4,7 +4,9 @@ Next.js 製のシンプルで実用的な Wiki です。Docker があればコ�
 
 ## 起動方法
 
-まず、初期管理者のメールアドレスとパスワードを `.env` に書きます（未設定のままでは起動できません）。
+`./install.sh` を実行すると、初期管理者のメールアドレスとパスワードを聞いて `.env` を作り、起動まで行います（`.env` が既にあればそれを使います）。
+
+手動で行う場合は、まず初期管理者のメールアドレスとパスワードを `.env` に書きます（未設定のままでは起動できません）。
 
 ```bash
 cp .env.example .env
@@ -31,7 +33,7 @@ docker compose down
 - **Markdown（GitHub 形式）**: 表、チェックリスト、脚注、コードのシンタックスハイライト。改行はそのまま改行になります
 - **Wiki リンク**: `[[ページ名]]` / `[[ページ名|表示名]]`。未作成のページは赤字で表示され、クリックで作成できます
 - **タグ**、**全文検索**（日本語対応・該当箇所を強調）
-- **変更履歴**: 編集者つきで版を保存。差分表示、過去の版への復元
+- **変更履歴**: 編集者つきで版を保存。差分表示、過去の版への復元。版番号は `v0.1.0` 形式で、保存時にパッチ（既定）・マイナー・メジャーのどれを上げるか選べます
 - **同時編集の検知**: 他の人が先に保存していた場合は上書きせず警告し、自分の編集内容を残したまま最新の内容を読み込めます
 - **ファイル添付**: ドラッグ＆ドロップ、クリップボードからの画像貼り付け（1 ファイル 20MB まで）。「ファイル」画面では 50 件ずつ表示し、どのページ・リンクからも参照されていないファイルだけに絞り込めます。
   新しく貼るリンクは推測できない鍵の URL（`/files/k/<鍵>/<ファイル名>`）です。以前の番号の URL（`/files/<番号>/<ファイル名>`）も、既にページへ貼られたリンクを壊さないよう引き続き開けますが、番号は連番なので、閲覧できる人なら番号をたどって他のファイルも開けます
@@ -45,7 +47,7 @@ docker compose down
 - UI は [shadcn/ui](https://ui.shadcn.com)（Tailwind CSS v4 + Radix UI）。ボタン・フォーム・ダイアログ・ドロップダウン・タブ・通知などの部品は `src/components/ui/` にあり、`components.json` も含まれているので、`npx shadcn@latest add <部品名>` で追加できます
 - アイコンは [Lucide](https://lucide.dev)（`lucide-react`）で統一
 - 画面では shadcn/ui の部品をそのまま使い、色・角丸・影などの見た目を上書きしません（画面側で指定するのは配置だけ）
-- 配色は shadcn/ui のプリセット `b6rtA2I08`（スタイル nova・角丸 none・ベース olive・テーマ green）で固定です。差し色（`--highlight`）は Button・Badge の `highlight` バリアントで使います
+- 配色は shadcn/ui のプリセット `b2DeEIOGm`（スタイル rhea・角丸 default・ベース mist・テーマ green・フォント Inter）で固定です。日本語は Noto Sans JP で表示します。差し色（`--highlight`）は Button・Badge の `highlight` バリアントで使います
 - 表示モード: システムに合わせる / ライト / ダーク
 - スマートフォン対応
 
@@ -209,7 +211,7 @@ npm run build-storybook   # 静的なサイトとして storybook-static/ に出
 ## 構成
 
 - Next.js 16（App Router / Server Actions）/ React 19 / TypeScript
-- UI: shadcn/ui（nova スタイル・角丸なし）/ Tailwind CSS v4 / Radix UI / sonner（通知）
+- UI: shadcn/ui（角丸 default）/ Tailwind CSS v4 / Radix UI / sonner（通知）
 - データベース: SQLite（Node.js 標準の `node:sqlite`。ネイティブ拡張なし）
 - 認証: セッション Cookie + scrypt、二段階認証: TOTP（RFC 6238）を自前実装、シークレットは AES-256-GCM で暗号化
 - Markdown: unified（remark / rehype）+ highlight.js、HTML は `rehype-sanitize` で制限

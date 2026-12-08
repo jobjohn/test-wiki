@@ -26,6 +26,7 @@ export interface BookmarkFormValues {
   descriptionMd: string;
   tags: string[];
   faviconUrl: string | null;
+  lockVersion?: number;
 }
 
 export const EMPTY_BOOKMARK: BookmarkFormValues = { id: null, url: "", title: "", descriptionMd: "", tags: [], faviconUrl: null };
@@ -125,6 +126,7 @@ function BookmarkForm({ initial, tagSuggestions, onSaved }: { initial: BookmarkF
       <FieldGroup>
         <FormErrors errors={state.errors} />
         {initial.id !== null && <input type="hidden" name="id" value={initial.id} />}
+        {initial.lockVersion !== undefined && <input type="hidden" name="lockVersion" value={initial.lockVersion} />}
         <input type="hidden" name="faviconUrl" value={faviconUrl ?? ""} />
 
         <Field>

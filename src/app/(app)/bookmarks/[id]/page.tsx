@@ -10,20 +10,19 @@ import { PageTitle } from "@/components/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { requireUser } from "@/lib/access";
+import { canViewPrivateContent, requireUser } from "@/lib/access";
 import { displayDomain } from "@/lib/bookmark-utils";
 import { getBookmark } from "@/lib/bookmarks";
 import { formatDateTime } from "@/lib/format";
 import { listTagNames } from "@/lib/pages";
 import { parseId } from "@/lib/params";
-import { getCurrentUser } from "@/lib/session";
 import { canEdit } from "@/lib/users";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const bookmark = /^\d+$/.test(id) && (await getCurrentUser()) ? getBookmark(Number(id)) : undefined;
+  const bookmark = /^\d+$/.test(id) && (await canViewPrivateContent()) ? getBookmark(Number(id)) : undefined;
   return { title: bookmark?.title ?? "リンク集" };
 }
 

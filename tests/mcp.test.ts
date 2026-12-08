@@ -100,19 +100,28 @@ describe("認証と入口の検査", () => {
     const init = { jsonrpc: "2.0", id: 1, method: "ping" };
     expect((await post(init, { origin: "https://evil.example" })).status).toBe(403);
     expect((await post(init, { origin: "not a url" })).status).toBe(403);
+    // スキームが違う Origin は拒否する
+    expect((await post(init, { origin: "https://wiki.test" })).status).toBe(403);
     expect((await post(init, { origin: "http://wiki.test" })).status).toBe(200);
     expect((await post(init)).status).toBe(200);
-    // リバースプロキシ越しのホスト名
-    expect((await post(init, { origin: "https://wiki.example.com", "x-forwarded-host": "wiki.example.com" })).status).toBe(200);
+    // TRUST_PROXY が未設定なら x-forwarded-host は信用しない
+    expect((await post(init, { origin: "https://wiki.example.com", "x-forwarded-host": "wiki.example.com" })).status).toBe(403);
+    expect((await post(init, { origin: "http://wiki.test", "x-forwarded-host": "evil.example" })).status).toBe(200);
   });
 
-  it("x-forwarded-host があるときはそれと Origin を比べる（不一致は 403）", async () => {
+  it("TRUST_PROXY=true のときは x-forwarded-host / x-forwarded-proto と Origin を比べる（不一致は 403）", async () => {
     const init = { jsonrpc: "2.0", id: 1, method: "ping" };
-    const proxied = { "x-forwarded-host": "wiki.example.com" };
-    expect((await post(init, { ...proxied, origin: "https://wiki.example.com" })).status).toBe(200);
-    expect((await post(init, { ...proxied, origin: "https://other.example.com" })).status).toBe(403);
-    // 内部ホスト名の Origin は、プロキシ越しでは自サイトではない
-    expect((await post(init, { ...proxied, origin: "http://wiki.test" })).status).toBe(403);
+    const proxied = { "x-forwarded-host": "wiki.example.com", "x-forwarded-proto": "https" };
+    process.env.TRUST_PROXY = "true";
+    try {
+      expect((await post(init, { ...proxied, origin: "https://wiki.example.com" })).status).toBe(200);
+      expect((await post(init, { ...proxied, origin: "http://wiki.example.com" })).status).toBe(403);
+      expect((await post(init, { ...proxied, origin: "https://other.example.com" })).status).toBe(403);
+      // 内部ホスト名の Origin は、プロキシ越しでは自サイトではない
+      expect((await post(init, { ...proxied, origin: "http://wiki.test" })).status).toBe(403);
+    } finally {
+      delete process.env.TRUST_PROXY;
+    }
   });
 
   it("Content-Length がない・偽ったチャンク本文でも、1MB 超は 413", async () => {
@@ -251,9 +260,16 @@ describe("MCP プロトコルとツール", () => {
   it("list_pages / recent_changes / list_tags", async () => {
     const client = await connect();
     const pages = await client.callTool({ name: "list_pages", arguments: {} });
-    const p = pages.structuredContent as { folders: string[]; pages: { id: number; title: string; folder: string }[] };
+    const p = pages.structuredContent as {
+      folders: string[];
+      folderItems: { id: number; path: string }[];
+      pages: { id: number; title: string; folderId: number | null; folder: string }[];
+    };
     expect(p.folders).toContain("開発 / 手順");
-    expect(p.pages).toContainEqual({ id: pageId, title: "デプロイ手順", folder: "開発 / 手順" });
+    const folderItem = p.folderItems.find((f) => f.path === "開発 / 手順");
+    expect(folderItem).toBeDefined();
+    expect(text(pages)).toContain(`[${folderItem!.id}] 開発 / 手順`);
+    expect(p.pages).toContainEqual({ id: pageId, title: "デプロイ手順", folderId: folderItem!.id, folder: "開発 / 手順" });
 
     const total = (pages.structuredContent as { total: number }).total;
     expect(total).toBeGreaterThanOrEqual(2);

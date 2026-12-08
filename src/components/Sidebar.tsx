@@ -17,6 +17,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -31,13 +32,14 @@ const NAV = [
   { href: "/changes", label: "最近の更新", icon: History, match: (p: string) => p.startsWith("/changes") },
   { href: "/tags", label: "タグ", icon: Tags, match: (p: string) => p.startsWith("/tags") },
   { href: "/uploads", label: "ファイル", icon: Paperclip, match: (p: string) => p.startsWith("/uploads") },
-  { href: "/bookmarks", label: "リンク集", icon: Bookmark, match: (p: string) => p.startsWith("/bookmarks") },
+  // リンク集はログインしたユーザーだけに見せる
+  { href: "/bookmarks", label: "リンク集", icon: Bookmark, match: (p: string) => p.startsWith("/bookmarks"), loggedInOnly: true },
   // ゴミ箱は編集できるユーザーだけに見せる
   { href: "/trash", label: "ゴミ箱", icon: Trash2, match: (p: string) => p.startsWith("/trash"), editOnly: true },
 ];
 
-/** サイドバー（ナビゲーションと、フォルダ・ページのツリー）。スマートフォンではシートとして開く */
-export function Sidebar({ tree, canEdit, ...props }: { tree: TreeData | null; canEdit: boolean } & ComponentProps<typeof SidebarRoot>) {
+/** サイドバー（ナビゲーションと、フォルダ・ページのツリー）。PC では右端のドラッグで幅を変え、閉じるとアイコン表示になる。スマートフォンではシートとして開く */
+export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree: TreeData | null; canEdit: boolean; loggedIn?: boolean } & ComponentProps<typeof SidebarRoot>) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   // 別の画面へ移動したら、スマートフォンのメニューを閉じる
@@ -129,15 +131,15 @@ export function Sidebar({ tree, canEdit, ...props }: { tree: TreeData | null; ca
   const hasContent = (folderChildren.get(null)?.length ?? 0) + (pagesByFolder.get(null)?.length ?? 0) > 0;
 
   return (
-    <SidebarRoot {...props}>
+    <SidebarRoot collapsible="icon" {...props}>
       <nav aria-label="サイドバー" className="flex h-full min-h-0 flex-1 flex-col">
         <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV.filter((item) => canEdit || !("editOnly" in item)).map(({ href, label, icon: Icon, match }) => (
+              {NAV.filter((item) => (canEdit || !("editOnly" in item)) && (loggedIn || !("loggedInOnly" in item))).map(({ href, label, icon: Icon, match }) => (
                 <SidebarMenuItem key={href}>
-                  <SidebarMenuButton asChild isActive={match(pathname)}>
+                  <SidebarMenuButton asChild isActive={match(pathname)} tooltip={label}>
                     <Link href={href} aria-current={match(pathname) ? "page" : undefined}>
                       <Icon aria-hidden />
                       <span>{label}</span>
@@ -149,7 +151,8 @@ export function Sidebar({ tree, canEdit, ...props }: { tree: TreeData | null; ca
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
+        {/* アイコン表示ではツリーを隠す（フォルダ・ページのアイコンだけでは区別がつかない） */}
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
           <SidebarGroupLabel>ページ</SidebarGroupLabel>
           {canEdit && (
             <>
@@ -185,6 +188,7 @@ export function Sidebar({ tree, canEdit, ...props }: { tree: TreeData | null; ca
         </SidebarGroup>
         </SidebarContent>
       </nav>
+      <SidebarRail />
     </SidebarRoot>
   );
 }

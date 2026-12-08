@@ -301,6 +301,17 @@ describe("add_bookmark / update_bookmark", () => {
     expect(getBookmark(id)).toMatchObject({ url: "https://example.com/u3", faviconUrl: null });
     expect((await call(writeToken, "update_bookmark", { id: 999999, title: "x" })).isError).toBe(true);
   });
+
+  it("update_bookmark: lock_version を渡すと競合を検出できる", async () => {
+    const id = createBookmark({ url: "https://example.com/lock-bm", title: "v0", descriptionMd: "", tags: "", faviconUrl: "", userId });
+    const ok1 = await call(writeToken, "update_bookmark", { id, lock_version: 0, title: "v1" });
+    expect(ok1.isError).toBeFalsy();
+    expect(ok1.structuredContent).toMatchObject({ id, lockVersion: 1 });
+    const stale = await call(writeToken, "update_bookmark", { id, lock_version: 0, title: "v2" });
+    expect(stale.isError).toBe(true);
+    expect(text(stale)).toContain("最新の lockVersion: 1");
+    expect(getBookmark(id)?.title).toBe("v1");
+  });
 });
 
 describe("監査ログと回数制限", () => {

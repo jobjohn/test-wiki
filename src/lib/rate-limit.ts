@@ -2,7 +2,13 @@ import { headers } from "next/headers";
 import { trustProxy } from "./env";
 import { keyOf } from "./text";
 
-const buckets = new Map<string, number[]>();
+interface Bucket {
+  timestamps: number[];
+  expiresAt: number;
+}
+
+const MAX_BUCKETS = 5000;
+const buckets = new Map<string, Bucket>();
 
 /**
  * 接続元 IP（信頼できる場合だけ）。
@@ -38,14 +44,27 @@ export function allowLoginAttempt(ip: string | null, email: string, at = Date.no
 
 /** 一定時間内の試行回数を制限する（メモリ内・プロセス単位）。超過したら false */
 export function allowAttempt(key: string, limit: number, windowMs: number, at = Date.now()): boolean {
-  const recent = (buckets.get(key) ?? []).filter((t) => t > at - windowMs);
+  const existing = buckets.get(key);
+  const recent = (existing?.timestamps ?? []).filter((t) => t > at - windowMs);
   if (recent.length >= limit) {
-    buckets.set(key, recent);
+    buckets.delete(key);
+    buckets.set(key, { timestamps: recent, expiresAt: recent[recent.length - 1] + windowMs });
     return false;
   }
   recent.push(at);
-  buckets.set(key, recent);
-  if (buckets.size > 5000) for (const [k, v] of buckets) if (v.every((t) => t <= at - windowMs)) buckets.delete(k);
+  // 挿入順を最新に保つ（上限超過時に古いキーから追い出せるようにする）
+  buckets.delete(key);
+  buckets.set(key, { timestamps: recent, expiresAt: at + windowMs });
+  if (buckets.size > MAX_BUCKETS) {
+    for (const [k, entry] of buckets) {
+      if (entry.expiresAt <= at) buckets.delete(k);
+    }
+    // 全件が有効期限内でもメモリが際限なく増えないよう、最も古いキーから削除する
+    for (const k of buckets.keys()) {
+      if (buckets.size <= MAX_BUCKETS) break;
+      buckets.delete(k);
+    }
+  }
   return true;
 }
 

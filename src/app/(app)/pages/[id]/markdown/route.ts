@@ -1,11 +1,11 @@
-import { getCurrentUser } from "@/lib/session";
-import { getSettings } from "@/lib/settings";
+import { canAccessRoute } from "@/lib/access";
 import { getPage } from "@/lib/pages";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!getSettings().publicRead && !(await getCurrentUser())) return new Response("Unauthorized", { status: 401 });
+  const access = await canAccessRoute("read");
+  if (!access.ok) return new Response(access.status === 401 ? "Unauthorized" : "Forbidden", { status: access.status });
 
   const { id } = await params;
   const page = /^\d+$/.test(id) ? getPage(Number(id)) : undefined;
@@ -17,6 +17,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "Content-Type": "text/markdown; charset=utf-8",
       "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(`${page.title}.md`)}`,
       "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
     },
   });
 }

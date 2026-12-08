@@ -91,9 +91,11 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
 
   const pageResult = (verb: string, id: number): CallToolResult => {
     const page = getPage(id)!;
-    const revision = latestRevision(id)?.number ?? null;
-    const result = { id, revision, lockVersion: page.lockVersion, url: pageUrl(origin, id) };
-    return ok(`ページを${verb}しました。id: ${id} / 版: ${revision ?? "-"} / lockVersion: ${page.lockVersion}\nURL: ${result.url}`, result);
+    const latest = latestRevision(id);
+    const revision = latest?.number ?? null;
+    const version = latest?.version ?? null;
+    const result = { id, revision, version, lockVersion: page.lockVersion, url: pageUrl(origin, id) };
+    return ok(`ページを${verb}しました。id: ${id} / 版: ${version ? `v${version}` : "-"} / lockVersion: ${page.lockVersion}\nURL: ${result.url}`, result);
   };
 
   registerWrite(
@@ -246,6 +248,7 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
       description: `共有リンク集のリンクを更新します。url・title・description・tags は、省略した項目が今の値のまま残ります。tags と description は送った内容で置き換わります。更新前の内容は変更履歴に残り、画面から元に戻せます。${WRITE_RULES}${UNTRUSTED_NOTICE}`,
       inputSchema: {
         id: z.number().int().positive().describe("リンクの id"),
+        lock_version: z.number().int().min(0).optional().describe("get_bookmark で取得した lockVersion（指定すると競合時に更新を中止）"),
         url: z.string().min(1).max(BOOKMARK_URL_MAX_LENGTH).optional().describe("新しい URL"),
         title: z.string().min(1).max(BOOKMARK_TITLE_MAX_LENGTH).optional().describe("新しいタイトル"),
         description: z.string().max(BOOKMARK_DESCRIPTION_MAX_LENGTH).optional().describe("新しい説明（Markdown。空文字で消去）"),
@@ -253,27 +256,42 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
       },
       annotations: { title: "リンクを更新", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    async ({ id, url, title, description, tags }: { id: number; url?: string; title?: string; description?: string; tags?: string | string[] }, user) => {
+    async (
+      { id, lock_version, url, title, description, tags }: { id: number; lock_version?: number; url?: string; title?: string; description?: string; tags?: string | string[] },
+      user,
+    ) => {
       const current = getBookmark(id);
       if (!current) return fail(`id ${id} のリンクは見つかりません。`);
+      const stale = (latest: number) =>
+        fail(`他の人が先に更新しました。get_bookmark で取得し直してください（最新の lockVersion: ${latest}、送られた lock_version: ${lock_version}）。`);
+      if (lock_version !== undefined && current.lockVersion !== lock_version) return stale(current.lockVersion);
       if (url !== undefined) {
         const duplicate = findBookmarkByUrl(url, id);
         if (duplicate) return fail(`この URL は既に登録されています（id: ${duplicate.id}）。内容は get_bookmark で確認してください。`);
       }
       const urlChanged = url !== undefined && findBookmarkByUrl(url)?.id !== id;
-      updateBookmark(id, {
-        url: url ?? current.url,
-        title: title ?? current.title,
-        descriptionMd: description ?? current.descriptionMd,
-        tags: tags === undefined ? current.tags.map((t) => t.name).join(",") : tagsToString(tags),
-        // URL が変わったら、元のサイトのファビコンは合わないので外す
-        faviconUrl: urlChanged ? "" : (current.faviconUrl ?? ""),
-        userId: user.id,
-        source: "mcp",
-      });
+      try {
+        updateBookmark(
+          id,
+          {
+            url: url ?? current.url,
+            title: title ?? current.title,
+            descriptionMd: description ?? current.descriptionMd,
+            tags: tags === undefined ? current.tags.map((t) => t.name).join(",") : tagsToString(tags),
+            // URL が変わったら、元のサイトのファビコンは合わないので外す
+            faviconUrl: urlChanged ? "" : (current.faviconUrl ?? ""),
+            userId: user.id,
+            source: "mcp",
+          },
+          lock_version,
+        );
+      } catch (error) {
+        if (error instanceof StaleError) return stale(getBookmark(id)?.lockVersion ?? lock_version ?? 0);
+        throw error;
+      }
       log("update_bookmark", "bookmark", id);
       const saved = getBookmark(id)!;
-      return ok(`リンクを更新しました。id: ${id}\nURL: ${saved.url}`, { id, url: saved.url });
+      return ok(`リンクを更新しました。id: ${id} / lockVersion: ${saved.lockVersion}\nURL: ${saved.url}`, { id, lockVersion: saved.lockVersion, url: saved.url });
     },
   );
 }

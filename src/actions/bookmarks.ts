@@ -5,9 +5,9 @@ import { redirect } from "next/navigation";
 import { guardAction, safeNext } from "@/lib/access";
 import { parseHttpUrl } from "@/lib/bookmark-utils";
 import { createBookmark, findBookmarkByUrl, getBookmark, restoreBookmarkRevision, updateBookmark } from "@/lib/bookmarks";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, StaleError, ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
-import { type FormState, optionalId, str, values } from "@/lib/form";
+import { type FormState, int, optionalId, str, values } from "@/lib/form";
 import { allowAttempt } from "@/lib/rate-limit";
 import { safePurge, TRASH_RETENTION_DAYS, trashBookmark } from "@/lib/trash";
 import { fetchUrlMetadata, UnsafeUrlError } from "@/lib/url-metadata";
@@ -31,7 +31,11 @@ export async function saveBookmarkAction(_prev: FormState, data: FormData): Prom
 
   try {
     if (id === null) createBookmark(input);
-    else updateBookmark(id, input);
+    else {
+      const rawLock = str(data, "lockVersion");
+      const lockVersion = rawLock !== "" ? int(data, "lockVersion", -1) : undefined;
+      updateBookmark(id, input, lockVersion);
+    }
     const notice = id === null ? `リンク「${input.title.trim()}」を追加しました。` : "リンクを更新しました。";
     // 通知は画面共通の仕組み（フラッシュ）で出す。最初の 1 件の登録で空の表示が一覧に替わり、ダイアログが消えても通知が残るように
     await setFlash("notice", notice);
@@ -40,6 +44,12 @@ export async function saveBookmarkAction(_prev: FormState, data: FormData): Prom
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages, values: values(data, FIELDS) };
     if (error instanceof NotFoundError) return { errors: ["リンクが見つかりません（削除された可能性があります）。"], values: values(data, FIELDS) };
+    if (error instanceof StaleError) {
+      return {
+        errors: ["他のユーザーがこのリンクを先に更新しました。画面を再読み込みして最新の内容を確認してから、もう一度保存してください。"],
+        values: values(data, FIELDS),
+      };
+    }
     throw error;
   }
 }
@@ -63,7 +73,8 @@ export async function deleteBookmarkAction(id: number, returnTo: string) {
     await setFlash("alert", "リンクが見つかりません（既に削除された可能性があります）。");
   }
   // 削除したリンクの詳細画面からは、一覧へ戻る
-  redirect(back.startsWith(`/bookmarks/${id}`) ? "/bookmarks" : back);
+  const deletedDetail = back === `/bookmarks/${id}` || back.startsWith(`/bookmarks/${id}/`) || back.startsWith(`/bookmarks/${id}?`);
+  redirect(deletedDetail ? "/bookmarks" : back);
 }
 
 /** リンクを過去の版の内容に戻して、変更履歴へ戻る */

@@ -13,7 +13,7 @@ export function FlashBanner({ flash }: { flash: Flash | null }) {
   useEffect(() => {
     if (!flash || shown.current === flash.id) return;
     shown.current = flash.id;
-    document.cookie = "wiki_flash=; Max-Age=0; path=/; SameSite=Lax";
+    document.cookie = `wiki_flash=; Max-Age=0; path=/; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
     const action = flash.link && { label: flash.link.label, onClick: () => router.push(flash.link!.href) };
     if (flash.type === "notice") toast.success(flash.message, { duration: 6000, action });
     else toast.error(flash.message, { duration: 10000, action });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
-import { ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import {
   ancestorsOf,
   createFolder,
@@ -66,5 +66,9 @@ describe("フォルダ", () => {
     make("Inner", b);
     expect(() => dissolveFolder(b)).toThrow(/同名のフォルダ/);
     expect(getFolder(b)).toBeDefined();
+  });
+
+  it("存在しないフォルダの更新は NotFoundError", () => {
+    expect(() => updateFolder(999999, { name: "ない", parentId: null, position: 0 })).toThrow(NotFoundError);
   });
 });

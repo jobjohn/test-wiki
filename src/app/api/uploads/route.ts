@@ -1,13 +1,15 @@
+import { canAccessRoute } from "@/lib/access";
 import { ValidationError } from "@/lib/errors";
 import { isSameOrigin } from "@/lib/origin";
-import { getCurrentUser } from "@/lib/session";
+import { allowAttempt } from "@/lib/rate-limit";
 import { MAX_UPLOAD_SIZE, storeUpload, storeUploadStream, uploadMarkdown, uploadPath, type Upload } from "@/lib/uploads";
-import { canEdit } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
 /** 本体をそのまま送る形式で、ファイル名を入れるヘッダー（encodeURIComponent した値） */
 const FILENAME_HEADER = "x-file-name";
+const UPLOAD_RATE_LIMIT = 60;
+const UPLOAD_RATE_WINDOW_MS = 60_000;
 
 const decodeFilename = (value: string | null) => {
   try {
@@ -25,8 +27,16 @@ const decodeFilename = (value: string | null) => {
  */
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "不正なリクエストです。" }, { status: 403 });
-  const user = await getCurrentUser();
-  if (!canEdit(user)) return Response.json({ error: "ログインが必要です。" }, { status: 401 });
+  const access = await canAccessRoute("edit");
+  if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
+  const user = access.user!;
+
+  if (!allowAttempt(`upload:${user.id}`, UPLOAD_RATE_LIMIT, UPLOAD_RATE_WINDOW_MS)) {
+    return Response.json(
+      { error: "アップロードの回数が多すぎます。しばらく待ってから再度お試しください。" },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  }
 
   const lengthHeader = request.headers.get("content-length");
   const declared = lengthHeader === null ? undefined : Number(lengthHeader);
@@ -40,7 +50,7 @@ export async function POST(request: Request) {
     if (multipart) {
       const file = (await request.formData()).get("file");
       if (!(file instanceof File)) throw new ValidationError("ファイルを選択してください");
-      upload = await storeUpload(file, user!.id);
+      upload = await storeUpload(file, user.id);
     } else {
       if (!request.body) throw new ValidationError("ファイルを選択してください");
       upload = await storeUploadStream(
@@ -50,7 +60,7 @@ export async function POST(request: Request) {
           contentType: contentType.split(";")[0].trim(),
           expectedSize: declared !== undefined && Number.isFinite(declared) ? declared : undefined,
         },
-        user!.id,
+        user.id,
       );
     }
     return Response.json(
