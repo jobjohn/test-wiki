@@ -19,6 +19,7 @@ import {
   restoreRevision,
   restoreScope,
   searchPages,
+  tagGraph,
   tagList,
   updatePage,
   type PageInput,
@@ -286,5 +287,20 @@ describe("改名とリンクの書き換え", () => {
     const res = updatePage(id, input({ title: "自己リンク新", body: getPage(id)!.body }), getPage(id)!.lockVersion);
     expect(res).toEqual({ relinkedPages: 0 });
     expect(getPage(id)!.body).toBe("詳しくは [[自己リンク新]] または [[自己リンク新|ここ]]");
+  });
+});
+
+describe("タグのグラフ", () => {
+  it("ページとタグを点に、タグ付けと Wiki リンクを線にする", () => {
+    const a = createPage(input({ title: "グラフA", body: "[[グラフB]] と [[存在しないページ]] と [[グラフA]]", tags: "グラフ用" }));
+    const b = createPage(input({ title: "グラフB", body: "" }));
+    const tag = findTagByName("グラフ用")!;
+    const { nodes, links } = tagGraph();
+    expect(nodes).toContainEqual({ id: `p${a}`, label: "グラフA", kind: "page", href: `/pages/${a}` });
+    expect(nodes).toContainEqual({ id: `t${tag.id}`, label: "#グラフ用", kind: "tag", href: "/tags/%E3%82%B0%E3%83%A9%E3%83%95%E7%94%A8" });
+    expect(links).toContainEqual([`p${a}`, `t${tag.id}`]);
+    expect(links).toContainEqual([`p${a}`, `p${b}`]);
+    // 存在しないページと自分自身へのリンクは線にしない
+    expect(links.filter(([s]) => s === `p${a}`)).toHaveLength(2);
   });
 });
