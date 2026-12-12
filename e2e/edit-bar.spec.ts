@@ -24,8 +24,8 @@ async function login(page: Page) {
   }
 }
 
-test.describe("編集画面の保存バー", () => {
-  test("狭い画面では保存が画面内に残り、本文欄がスクロールする", async ({ page }) => {
+test.describe("編集画面の保存ボタン", () => {
+  test("狭い画面でも右上の保存が画面内に残り、本文欄がスクロールする", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page);
     await page.goto("/pages/new");
@@ -40,28 +40,18 @@ test.describe("編集画面の保存バー", () => {
     await expect(cancel).toBeInViewport();
 
     const metrics = await page.evaluate(() => {
-      const textarea = document.querySelector("#body") as HTMLTextAreaElement;
-      const bar = document.querySelector("[data-testid=save-bar]") as HTMLElement;
-      const barBox = bar.getBoundingClientRect();
-      const textBox = textarea.getBoundingClientRect();
+      // 本文は CodeMirror なので、スクロールするのは本文を包む .cm-scroller
+      const scroller = document.querySelector("#body")!.closest(".cm-scroller") as HTMLElement;
       return {
-        scrollHeight: textarea.scrollHeight,
-        clientHeight: textarea.clientHeight,
-        fieldSizing: getComputedStyle(textarea).getPropertyValue("field-sizing"),
-        barBottom: barBox.bottom,
-        barTop: barBox.top,
-        textBottom: textBox.bottom,
-        paddingBottom: getComputedStyle(bar).paddingBottom,
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+        textBottom: scroller.getBoundingClientRect().bottom,
         pageScroll: document.documentElement.scrollHeight,
       };
     });
 
-    expect(metrics.fieldSizing).toBe("fixed");
     expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
-    expect(metrics.textBottom).toBeLessThanOrEqual(metrics.barTop + 1);
-    expect(metrics.barBottom).toBeLessThanOrEqual(844);
-    // safe-area-inset-bottom を下端の余白に使っている（実機以外では 0 になり、0.75rem が残る）
-    expect(metrics.paddingBottom).toBe("12px");
+    expect(metrics.textBottom).toBeLessThanOrEqual(844);
     expect(metrics.pageScroll).toBeLessThanOrEqual(844 + 2);
   });
 });

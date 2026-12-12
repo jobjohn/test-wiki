@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Paperclip, Pencil, Save, TriangleAlert } from "lucide-react";
+import { Eye, FilePlus, Paperclip, Pencil, Save, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
@@ -9,16 +9,20 @@ import { savePageAction } from "@/actions/pages";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { PAGE_POSITION_PLACEHOLDER, type FormState } from "@/lib/form";
-import { clearPageDraft, isPageDirty, readPageDraftOffer, writePageDraft } from "@/lib/page-draft";
+import { clearPageDraft, isPageDirty, readPageDraftOffer, writePageDraft, type PageDraftBaseline } from "@/lib/page-draft";
+import { frontMatterTags, setFrontMatterTags } from "@/lib/front-matter";
 import { uploadFile } from "@/lib/upload-client";
 import { FormErrors } from "./FormErrors";
-import { SubmitButton } from "./SubmitButton";
+import { MarkdownEditor, type MarkdownEditorHandle } from "./MarkdownEditor";
+import { TagPicker } from "./TagPicker";
 import { Badge } from "@/components/ui/badge";
 
 function subscribePageDraft() {
@@ -39,39 +43,89 @@ const MAX_TITLE = 200;
 export function PageForm({
   pageId,
   initial,
-  folders,
   tagSuggestions,
   cancelHref,
 }: {
   pageId: number | null;
   initial: PageFormValues;
-  folders: { id: number; label: string }[];
   tagSuggestions: string[];
   cancelHref: string;
 }) {
-  const skipDraftSave = useRef(false);
-  const [state, action, pending] = useActionState(async (prev: FormState, data: FormData) => {
-    // 保存に成功したら下書きを消す。失敗したときは、このあとまた書き戻す
-    skipDraftSave.current = true;
-    try {
-      const result = await savePageAction(prev, data);
-      if (result.errors?.length || result.conflict) skipDraftSave.current = false;
-      else clearPageDraft(localStorage, pageId);
-      return result;
-    } catch (error) {
-      if (isRedirectError(error)) clearPageDraft(localStorage, pageId);
-      else skipDraftSave.current = false;
-      throw error;
-    }
-  }, {});
+  const [currentPageId, setCurrentPageId] = useState(pageId);
+  const [baseline, setBaseline] = useState<PageDraftBaseline>({
+    title: initial.title,
+    body: initial.body,
+    folderId: initial.folderId,
+    position: initial.position,
+    tags: initial.tags,
+  });
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
   const [folderId, setFolderId] = useState(initial.folderId);
   const [position, setPosition] = useState(initial.position);
-  const [tags, setTags] = useState(initial.tags);
+  // タグは本文先頭の front matter（tags: a b c）が正。ここでは読むだけで、変えるときは本文を書き換える
+  const tagNames = frontMatterTags(body) ?? [];
+  const tags = tagNames.join(", ");
   const [summary, setSummary] = useState("");
+  const [bump, setBump] = useState("patch");
+  // 要約・表示順・版番号は保存のときにダイアログで聞く（「保存」ボタンも Ctrl / ⌘ + S も同じ流れ）
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [lockVersion, setLockVersion] = useState(initial.lockVersion);
   const [conflictDismissed, setConflictDismissed] = useState(false);
+  const [hiddenDraftKey, setHiddenDraftKey] = useState<string | null>(null);
+  const skipDraftSave = useRef(false);
+  const [state, action, pending] = useActionState(async (prev: FormState, data: FormData) => {
+    const submitted: PageDraftBaseline & { summary: string } = {
+      title: String(data.get("title") ?? ""),
+      body: String(data.get("body") ?? ""),
+      folderId: String(data.get("folderId") ?? ""),
+      position: String(data.get("position") ?? ""),
+      tags: String(data.get("tags") ?? ""),
+      summary: String(data.get("summary") ?? ""),
+    };
+    // 保存に成功したら下書きを消す。失敗したときは、このあとまた書き戻す
+    skipDraftSave.current = true;
+    try {
+      const result = await savePageAction(prev, data);
+      if (result.errors?.length || result.conflict) {
+        skipDraftSave.current = false;
+      } else {
+        try {
+          clearPageDraft(localStorage, currentPageId);
+          if (result.saved) clearPageDraft(localStorage, result.saved.id);
+        } catch {
+          // 消せなくても保存自体は完了している
+        }
+        if (result.saved) {
+          setCurrentPageId(result.saved.id);
+          setLockVersion(result.saved.lockVersion);
+          setBaseline({
+            title: submitted.title,
+            body: submitted.body,
+            folderId: submitted.folderId,
+            position: submitted.position,
+            tags: submitted.tags,
+          });
+          setSummary((prevSummary) => (prevSummary === submitted.summary ? "" : prevSummary));
+          setHiddenDraftKey(String(result.saved.id));
+          skipDraftSave.current = false;
+          if (result.notice) toast.success(result.notice);
+        }
+      }
+      return result;
+    } catch (error) {
+      if (isRedirectError(error)) {
+        try {
+          clearPageDraft(localStorage, currentPageId);
+        } catch {
+          // 遷移自体はそのまま進める
+        }
+      } else {
+        skipDraftSave.current = false;
+      }
+      throw error;
+    }
+  }, {});
 
   const [tab, setTab] = useState<"write" | "preview">("write");
   const [previewHtml, setPreviewHtml] = useState("");
@@ -79,12 +133,13 @@ export function PageForm({
   const [dragOver, setDragOver] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const staySubmitRef = useRef<HTMLButtonElement>(null);
+  const editorRef = useRef<MarkdownEditorHandle>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => previewAbortRef.current?.abort(), []);
 
-  const dirty = isPageDirty({ title, body, folderId, position, tags, summary }, initial);
+  const dirty = isPageDirty({ title, body, folderId, position, tags, summary }, baseline);
 
   // 保存のたびに新しい競合が返ってきたら、閉じた警告をもう一度出す（描画中に前回の値と比べて更新する）
   const [seenConflict, setSeenConflict] = useState(state.conflict);
@@ -96,11 +151,10 @@ export function PageForm({
   // 戻ったときに復元できるよう、保存済みの下書きを描画中に読む（サーバー描画では null）
   const storedDraft = useSyncExternalStore(
     subscribePageDraft,
-    () => readPageDraftOffer(localStorage, pageId, initial),
+    () => readPageDraftOffer(localStorage, currentPageId, baseline),
     () => null,
   );
-  const draftKey = pageId === null ? "new" : String(pageId);
-  const [hiddenDraftKey, setHiddenDraftKey] = useState<string | null>(null);
+  const draftKey = currentPageId === null ? "new" : String(currentPageId);
   const draftOffer = hiddenDraftKey === draftKey ? null : storedDraft;
 
   useEffect(() => {
@@ -108,7 +162,7 @@ export function PageForm({
     const save = () => {
       if (skipDraftSave.current) return;
       try {
-        writePageDraft(localStorage, pageId, {
+        writePageDraft(localStorage, currentPageId, {
           title,
           body,
           folderId,
@@ -132,22 +186,22 @@ export function PageForm({
       window.removeEventListener("pagehide", save);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [dirty, title, body, folderId, position, tags, summary, pageId]);
+  }, [dirty, title, body, folderId, position, tags, summary, currentPageId]);
 
   const restoreDraft = () => {
     if (!draftOffer) return;
     setTitle(draftOffer.title);
-    setBody(draftOffer.body);
+    // タグを front matter に置く前の下書きは、タグを本文へ書き戻す
+    setBody(frontMatterTags(draftOffer.body) === null && draftOffer.tags ? setFrontMatterTags(draftOffer.body, [draftOffer.tags]) : draftOffer.body);
     setFolderId(draftOffer.folderId);
     setPosition(draftOffer.position);
-    setTags(draftOffer.tags);
     setSummary(draftOffer.summary);
     setHiddenDraftKey(draftKey);
   };
 
   const discardDraft = () => {
     try {
-      clearPageDraft(localStorage, pageId);
+      clearPageDraft(localStorage, currentPageId);
     } catch {
       // 消せなくても、案内は閉じる
     }
@@ -177,28 +231,30 @@ export function PageForm({
     };
   }, [dirty, pending]);
 
-  // Ctrl / ⌘ + S で保存
+  const openSaveDialog = () => {
+    // タイトル未入力などは、ダイアログを開く前にその場で知らせる
+    if (formRef.current?.reportValidity()) setSaveDialogOpen(true);
+  };
+
+  // 保存してもこの画面に留まり、続けて編集できる
+  const confirmSave = () => {
+    setSaveDialogOpen(false);
+    formRef.current?.requestSubmit(staySubmitRef.current);
+  };
+
+  // Ctrl / ⌘ + S は「保存」ボタンと同じ（ダイアログを開く。開いているときは保存する）
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        formRef.current?.requestSubmit();
+        if (event.repeat || pending) return;
+        if (saveDialogOpen) confirmSave();
+        else openSaveDialog();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
-  const insertText = (text: string) => {
-    const el = textareaRef.current;
-    const start = el?.selectionStart ?? body.length;
-    const end = el?.selectionEnd ?? start;
-    setBody((prev) => {
-      const before = prev.slice(0, start);
-      const prefix = before && !before.endsWith("\n") ? "\n" : "";
-      return `${before}${prefix}${text}\n${prev.slice(end)}`;
-    });
-  };
+  });
 
   const showPreview = async () => {
     previewAbortRef.current?.abort();
@@ -231,16 +287,18 @@ export function PageForm({
   const showWrite = () => {
     previewAbortRef.current?.abort();
     setTab("write");
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    requestAnimationFrame(() => editorRef.current?.focus());
   };
 
   const uploadFiles = async (files: File[]) => {
     if (!files.length) return;
+    // 続けて貼り付けると同じ名前（image.png など）になるので、目印は毎回違うものにする
+    const batch = Date.now().toString(36);
     const entries = files.map((file, idx) => ({
       file,
-      placeholder: `<!-- ${file.name} をアップロード中... (${idx + 1}) -->`,
+      placeholder: `<!-- ${file.name} をアップロード中... (${batch}-${idx + 1}) -->`,
     }));
-    insertText(entries.map((e) => e.placeholder).join("\n"));
+    editorRef.current?.insertBlock(entries.map((e) => e.placeholder).join("\n"));
     for (const { file, placeholder } of entries) {
       let replacement = "";
       try {
@@ -260,31 +318,57 @@ export function PageForm({
     if (!latest) return;
     setTitle(latest.title);
     setBody(latest.body);
-    setTags(latest.tags);
     setFolderId(latest.folderId);
     setPosition(latest.position);
     setLockVersion(latest.lockVersion);
+    setBaseline({
+      title: latest.title,
+      body: latest.body,
+      folderId: latest.folderId,
+      position: latest.position,
+      tags: latest.tags,
+    });
     setConflictDismissed(true);
   };
 
   return (
-    <form ref={formRef} action={action} className="max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col">
-      <FieldGroup className="max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto">
-        <FormErrors errors={state.errors} />
-        {draftOffer && (
-          <Alert>
-            <AlertTitle>未保存の下書きがあります</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-2">
+    <form
+      ref={formRef}
+      action={action}
+      className="max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col"
+      onKeyDown={(e) => {
+        // 入力欄での Enter で誤って保存（ページ遷移）されないようにする（変換確定の Enter は妨げない）
+        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+        }
+      }}
+    >
+      {draftOffer && (
+        <div
+          data-testid="draft-notice"
+          className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 max-w-[calc(100vw-2rem)] animate-in fade-in-0 slide-in-from-bottom-2 duration-200 md:right-6 md:bottom-6 print:hidden"
+        >
+          <Alert className="w-auto gap-1.5 border-destructive/70 bg-card/95 px-3 py-2 shadow-md backdrop-blur-sm">
+            <AlertTitle className="flex items-center gap-1.5 text-xs font-medium">
+              <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />
+              未保存の下書きがあります
+            </AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
               <span>この端末に残っている編集内容を戻せます。</span>
-              <Button type="button" onClick={restoreDraft}>
-                下書きを復元
-              </Button>
-              <Button type="button" variant="outline" onClick={discardDraft}>
-                破棄
-              </Button>
+              <span className="flex items-center gap-1.5">
+                <Button type="button" size="xs" onClick={restoreDraft}>
+                  下書きを復元
+                </Button>
+                <Button type="button" size="xs" variant="outline" onClick={discardDraft}>
+                  破棄
+                </Button>
+              </span>
             </AlertDescription>
           </Alert>
-        )}
+        </div>
+      )}
+      <FieldGroup className="max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto">
+        <FormErrors errors={state.errors} />
         {state.conflict && !conflictDismissed && (
           <Alert variant="destructive" className="gap-y-2">
             <TriangleAlert aria-hidden />
@@ -298,139 +382,82 @@ export function PageForm({
           </Alert>
         )}
 
-        {pageId !== null && <input type="hidden" name="id" value={pageId} />}
+        {currentPageId !== null && <input type="hidden" name="id" value={currentPageId} />}
         <input type="hidden" name="lockVersion" value={lockVersion} />
 
-        <Field>
-          <FieldLabel htmlFor="title">タイトル</FieldLabel>
+        <div className="flex items-center gap-2.5">
+          {currentPageId === null ? <FilePlus className="size-6 shrink-0" aria-hidden /> : <Pencil className="size-6 shrink-0" aria-hidden />}
           <Input
             id="title"
             name="title"
+            aria-label="タイトル"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
             maxLength={MAX_TITLE}
             autoFocus={!initial.title}
-            placeholder="ページタイトル"
+            placeholder="新しいページ"
+            className="h-auto min-w-0 flex-1 rounded-none border-0 border-b border-transparent bg-transparent px-0 py-1 text-2xl leading-tight font-bold tracking-tight shadow-none hover:border-border focus-visible:border-ring focus-visible:ring-0 md:text-2xl dark:bg-transparent"
           />
-        </Field>
-
-        <div className="grid gap-5 md:grid-cols-[1fr_1fr_11rem]">
-          <Field>
-            <FieldLabel htmlFor="folderId">フォルダ</FieldLabel>
-            <NativeSelect id="folderId" name="folderId" value={folderId} onChange={(e) => setFolderId(e.target.value)}>
-              <NativeSelectOption value="">（トップ）</NativeSelectOption>
-              {folders.map((f) => (
-                <NativeSelectOption key={f.id} value={f.id}>
-                  {f.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="tags">タグ</FieldLabel>
-            <Input
-              id="tags"
-              name="tags"
-              value={tags}
-              onChange={(e) => setTags(e.target.value)}
-              list="tag-suggestions"
-              placeholder="カンマ・空白区切り（例: 手順書, 開発）"
-            />
-            <datalist id="tag-suggestions">
-              {tagSuggestions.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="position">表示順</FieldLabel>
-            <Input
-              type="number"
-              id="position"
-              name="position"
-              step={1}
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-              placeholder={PAGE_POSITION_PLACEHOLDER}
-            />
-            <FieldDescription>小さい数ほど先に並びます</FieldDescription>
-          </Field>
+          <div role="group" aria-label="表示の切り替え" className="flex shrink-0 rounded-lg border p-0.5">
+            <Button
+              type="button"
+              size="icon" className="max-md:size-11"
+              variant={tab === "write" ? "secondary" : "ghost"}
+              aria-pressed={tab === "write"}
+              aria-label="編集"
+              title="編集"
+              onClick={showWrite}
+            >
+              <Pencil aria-hidden />
+            </Button>
+            <Button
+              type="button"
+              size="icon" className="max-md:size-11"
+              variant={tab === "preview" ? "secondary" : "ghost"}
+              aria-pressed={tab === "preview"}
+              aria-label="プレビュー"
+              title="プレビュー"
+              onClick={() => void showPreview()}
+            >
+              <Eye aria-hidden />
+            </Button>
+          </div>
+          <Button type="button" className="shrink-0 max-md:size-11 max-md:px-0" disabled={pending} aria-busy={pending} onClick={openSaveDialog}>
+            {pending ? <Spinner aria-hidden /> : <Save aria-hidden />}
+            <span className="max-md:sr-only">{pending ? "保存中..." : "保存"}</span>
+          </Button>
+          <Button variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" asChild>
+            <Link href={currentPageId !== null ? `/pages/${currentPageId}` : cancelHref}>
+              <X className="md:hidden" aria-hidden />
+              <span className="max-md:sr-only">キャンセル</span>
+            </Link>
+          </Button>
         </div>
 
-        <div className="grid gap-2 max-md:flex max-md:min-h-48 max-md:flex-1 max-md:flex-col">
-          <Tabs value={tab} onValueChange={(v) => (v === "preview" ? void showPreview() : showWrite())} className="max-md:min-h-0 max-md:flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <TabsList>
-                <TabsTrigger value="write">
-                  <Pencil aria-hidden />
-                  編集
-                </TabsTrigger>
-                <TabsTrigger value="preview">
-                  <Eye aria-hidden />
-                  プレビュー
-                </TabsTrigger>
-              </TabsList>
-              <Button variant="outline" size="sm" asChild>
-                <label className="cursor-pointer">
-                  <Paperclip aria-hidden />
-                  ファイル添付
-                  <input
-                    type="file"
-                    multiple
-                    hidden
-                    onChange={(e) => {
-                      const files = [...(e.target.files ?? [])];
-                      e.target.value = "";
-                      void uploadFiles(files);
-                    }}
-                  />
-                </label>
-              </Button>
-            </div>
+        {/* フォルダはここでは選ばない（新規作成時は作成ボタンのフォルダ、移動はサイドバーのドラッグ＆ドロップ） */}
+        <input type="hidden" name="folderId" value={folderId} />
+        <Field>
+          <FieldLabel htmlFor="tags">タグ</FieldLabel>
+          <TagPicker id="tags" name="tags" value={tagNames} onChange={(next) => setBody((b) => setFrontMatterTags(b, next))} suggestions={tagSuggestions} />
+        </Field>
 
+        <div className="grid gap-2 max-md:flex max-md:min-h-48 max-md:flex-1 max-md:flex-col">
+          {/* 編集とプレビューの切り替えはタイトルの右にあるボタンで行う */}
+          <Tabs value={tab} className="max-md:min-h-0 max-md:flex-1">
             {/* 送信するため、編集欄は非表示のときも DOM に残す（forceMount） */}
             <TabsContent value="write" forceMount className="data-[state=inactive]:hidden max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col">
-              <Textarea
-                ref={textareaRef}
+              <input type="hidden" name="body" value={body} />
+              <MarkdownEditor
+                ref={editorRef}
                 id="body"
-                name="body"
-                aria-label="本文（Markdown）"
-                rows={22}
+                ariaLabel="本文（Markdown）"
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder={"Markdown で記述できます。\n[[ページ名]] で他のページへリンク、画像はドラッグ＆ドロップや貼り付けで添付できます。"}
-                className="min-h-[26rem] max-md:min-h-0 max-md:flex-1 max-md:basis-0 max-md:resize-none max-md:field-sizing-fixed"
-                onDragOver={(e) => {
-                  if ([...e.dataTransfer.types].includes("Files")) {
-                    e.preventDefault();
-                    setDragOver(true);
-                  }
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  setDragOver(false);
-                  if (e.dataTransfer.files.length) {
-                    e.preventDefault();
-                    void uploadFiles([...e.dataTransfer.files]);
-                  }
-                }}
-                onPaste={(e) => {
-                  const files = [...e.clipboardData.files];
-                  if (files.length) {
-                    e.preventDefault();
-                    void uploadFiles(files);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  const el = e.currentTarget;
-                  if (e.key === "Tab" && !e.shiftKey && !e.nativeEvent.isComposing && el.selectionStart === el.selectionEnd) {
-                    e.preventDefault();
-                    const pos = el.selectionStart;
-                    setBody((prev) => `${prev.slice(0, pos)}  ${prev.slice(pos)}`);
-                    requestAnimationFrame(() => el.setSelectionRange(pos + 2, pos + 2));
-                  }
-                }}
+                onChange={setBody}
+                onFiles={(files) => void uploadFiles(files)}
+                onDragActive={setDragOver}
+                placeholder={"Markdown で記述できます。[[ページ名]] で他のページへリンク、画像はドラッグ＆ドロップや貼り付け（Ctrl/⌘ + V）で添付できます。"}
+                className="h-[32rem] overflow-hidden rounded-lg border border-input text-base focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 md:text-sm dark:bg-input/30 max-md:h-auto max-md:min-h-0 max-md:flex-1 max-md:basis-0"
               />
             </TabsContent>
             <TabsContent value="preview" forceMount className="data-[state=inactive]:hidden max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col">
@@ -452,49 +479,87 @@ export function PageForm({
               </Card>
             </TabsContent>
           </Tabs>
-          <p className="text-xs text-muted-foreground">
-            {dragOver && "ここにドロップすると添付します ・ "}
-            Markdown（GitHub 形式）対応 ・ <Badge variant="outline">[[ページ名]]</Badge> / <Badge variant="outline">[[ページ名|表示名]]</Badge> で
-            Wiki リンク ・ Ctrl/⌘ + S で保存
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-md:shrink-0">
+            <Button variant="outline" size="sm" asChild>
+              <label className="cursor-pointer">
+                <Paperclip aria-hidden />
+                ファイル添付
+                <input
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    e.target.value = "";
+                    void uploadFiles(files);
+                  }}
+                />
+              </label>
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              {dragOver && "ここにドロップすると添付します ・ "}
+              Markdown（GitHub 形式）対応 ・ <Badge variant="outline">[[ページ名]]</Badge> / <Badge variant="outline">[[ページ名|表示名]]</Badge> で
+              Wiki リンク ・ Ctrl/⌘ + S で保存
+            </p>
+          </div>
         </div>
 
-        <Field>
-          <FieldLabel htmlFor="summary">変更内容の要約（任意）</FieldLabel>
-          <Input
-            id="summary"
-            name="summary"
-            maxLength={200}
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            placeholder="例: 手順を追記"
-          />
-        </Field>
-
-        {pageId !== null && (
-          <Field>
-            <FieldLabel htmlFor="bump">版番号の上げ方</FieldLabel>
-            <NativeSelect id="bump" name="bump" defaultValue="patch">
-              <NativeSelectOption value="patch">パッチ（0.1.0 → 0.1.1）: 誤字や小さな修正</NativeSelectOption>
-              <NativeSelectOption value="minor">マイナー（0.1.0 → 0.2.0）: 内容の追加・更新</NativeSelectOption>
-              <NativeSelectOption value="major">メジャー（0.1.0 → 1.0.0）: 大きな書き換え</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        )}
-
       </FieldGroup>
-      <div
-        data-testid="save-bar"
-        className="flex gap-2 max-md:z-20 max-md:-mx-4 max-md:shrink-0 max-md:border-t max-md:bg-background max-md:px-4 max-md:pt-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-      >
-        <SubmitButton pendingText="保存中...">
-          <Save aria-hidden />
-          保存
-        </SubmitButton>
-        <Button variant="outline" asChild>
-          <Link href={cancelHref}>キャンセル</Link>
-        </Button>
-      </div>
+      <input type="hidden" name="summary" value={summary} />
+      <input type="hidden" name="position" value={position} />
+      {currentPageId !== null && <input type="hidden" name="bump" value={bump} />}
+      <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>保存</DialogTitle>
+            <DialogDescription>必要なら変更内容の要約や表示順を指定できます。</DialogDescription>
+          </DialogHeader>
+          <Field>
+            <FieldLabel htmlFor="summary">変更内容の要約（任意）</FieldLabel>
+            <Input
+              id="summary"
+              maxLength={200}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="例: 手順を追記"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="position">表示順</FieldLabel>
+            <Input
+              type="number"
+              id="position"
+              step={1}
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+              placeholder={PAGE_POSITION_PLACEHOLDER}
+            />
+            <FieldDescription>小さい数ほど先に並びます</FieldDescription>
+          </Field>
+          {currentPageId !== null && (
+            <Field>
+              <FieldLabel htmlFor="bump">版番号の上げ方</FieldLabel>
+              <NativeSelect id="bump" value={bump} onChange={(e) => setBump(e.target.value)}>
+                <NativeSelectOption value="patch">パッチ（0.1.0 → 0.1.1）: 誤字や小さな修正</NativeSelectOption>
+                <NativeSelectOption value="minor">マイナー（0.1.0 → 0.2.0）: 内容の追加・更新</NativeSelectOption>
+                <NativeSelectOption value="major">メジャー（0.1.0 → 1.0.0）: 大きな書き換え</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                キャンセル
+              </Button>
+            </DialogClose>
+            <Button type="button" onClick={confirmSave}>
+              <Save aria-hidden />
+              保存
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <button ref={staySubmitRef} type="submit" name="stay" value="1" hidden aria-hidden="true" tabIndex={-1} />
     </form>
   );
 }

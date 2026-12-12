@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveAndOpenPage } from "./save";
 
 const EMAIL = "e2e@example.com";
 const PASSWORD = "e2e-password-123";
@@ -66,9 +67,12 @@ test.describe.serial("スモークテスト", () => {
   test("ページを作成し、検索し、編集して履歴に 2 版が残る", async () => {
     await page.goto("/pages/new");
     await page.locator("#title").fill(TITLE);
-    await page.locator("#tags").fill("e2e");
     await page.locator("#body").fill(`これは ${KEYWORD} を含む本文です。`);
-    await page.getByRole("button", { name: "保存" }).click();
+    // タグは本文先頭の front matter（tags: ...）に入る
+    await page.locator("#tags").fill("e2e");
+    await page.locator("#tags").press("Enter");
+    await expect(page.locator('input[type="hidden"][name="body"]')).toHaveValue(`---\ntags: e2e\n---\nこれは ${KEYWORD} を含む本文です。`);
+    await saveAndOpenPage(page);
 
     await expect(page).toHaveURL(/\/pages\/\d+$/);
     pageId = new URL(page.url()).pathname.split("/").pop() ?? "";
@@ -80,12 +84,19 @@ test.describe.serial("スモークテスト", () => {
     await expect(page.getByRole("main").getByRole("link", { name: TITLE })).toBeVisible();
 
     await page.goto(`/pages/${pageId}/edit`);
+    await page.locator("#body").fill(`編集後の本文です。${KEYWORD}`);
+    // 要約・表示順・版番号は、保存ボタンで開くダイアログで指定する
+    await page.getByRole("button", { name: "保存" }).click();
     // 既定の表示順（0）は「お任せ」として空欄で表示される
     await expect(page.locator("#position")).toHaveValue("");
     await expect(page.locator("#position")).toHaveAttribute("placeholder", "お任せ（タイトル順）");
-    await page.locator("#body").fill(`編集後の本文です。${KEYWORD}`);
+    await expect(page.locator("#bump")).toHaveValue("patch");
     await page.locator("#summary").fill("E2E で編集");
-    await page.getByRole("button", { name: "保存" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "保存" }).click();
+    // 保存しても編集画面に留まる。キャンセルで保存済みのページへ戻る
+    await expect(page.getByText("ページを更新しました。")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/pages/${pageId}/edit$`));
+    await page.getByRole("link", { name: "キャンセル" }).click();
     await expect(page).toHaveURL(new RegExp(`/pages/${pageId}$`));
     await expect(page.getByText("編集後の本文です。")).toBeVisible();
 

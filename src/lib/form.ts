@@ -8,6 +8,8 @@ export interface FormState {
   values?: Record<string, string>;
   /** 保存に成功したときに画面へ出すメッセージ（ダイアログ内のフォームなど、画面を移動しない場合） */
   notice?: string;
+  /** 画面を移動せずページを保存したときの最新状態（次の保存に引き継ぐ） */
+  saved?: { id: number; lockVersion: number };
   /** 編集の競合が起きたときの情報 */
   conflict?: { yourBody: string; latest: { title: string; body: string; tags: string; folderId: string; position: string; lockVersion: number } };
 }

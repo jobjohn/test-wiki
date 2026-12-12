@@ -16,6 +16,7 @@ export async function savePageAction(_prev: FormState, data: FormData): Promise<
   if ("error" in guard) return { errors: [guard.error] };
 
   const id = optionalId(data, "id");
+  const stay = str(data, "stay") === "1";
   const input = {
     title: str(data, "title"),
     body: str(data, "body"),
@@ -32,12 +33,22 @@ export async function savePageAction(_prev: FormState, data: FormData): Promise<
     if (id === null) {
       const savedId = createPage(input);
       revalidatePath("/", "layout");
-      await setFlash("notice", `ページ「${input.title.trim()}」を作成しました。`);
+      const notice = `ページ「${input.title.trim()}」を作成しました。`;
+      if (stay) return { notice, saved: { id: savedId, lockVersion: 0 } };
+      await setFlash("notice", notice);
       redirect(`/pages/${savedId}`);
     }
-    const { relinkedPages } = updatePage(id, input, int(data, "lockVersion", -1));
+    const currentLockVersion = int(data, "lockVersion", -1);
+    const { relinkedPages } = updatePage(id, input, currentLockVersion);
     revalidatePath("/", "layout");
-    await setFlash("notice", relinkedPages ? `ページを更新しました。リンクしていた ${relinkedPages} ページのリンクも新しいタイトルに書き換えました。` : "ページを更新しました。");
+    const notice = relinkedPages
+      ? `ページを更新しました。リンクしていた ${relinkedPages} ページのリンクも新しいタイトルに書き換えました。`
+      : "ページを更新しました。";
+    if (stay) {
+      const latest = getPage(id);
+      return { notice, saved: { id, lockVersion: latest?.lockVersion ?? currentLockVersion + 1 } };
+    }
+    await setFlash("notice", notice);
     redirect(`/pages/${id}`);
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages, values: values(data, FIELDS) };
@@ -118,6 +129,29 @@ export async function restoreRevisionAction(pageId: number, number: number) {
       await setFlash("alert", message);
       redirect(`/pages/${pageId}`);
     }
+    throw error;
+  }
+}
+
+/** サイドバーのドラッグ＆ドロップで、ページを別のフォルダ（null はトップ）へ移す */
+export async function movePageAction(id: number, folderId: number | null): Promise<{ error?: string }> {
+  const guard = await guardAction("edit");
+  if ("error" in guard) return { error: guard.error };
+  const page = getPage(id);
+  if (!page) return { error: "ページが見つかりません（削除された可能性があります）。" };
+  if (page.folderId === folderId) return {};
+  try {
+    updatePage(
+      id,
+      { title: page.title, body: page.body, folderId, position: page.position, tags: tagList(id), summary: "フォルダを移動", userId: guard.user.id },
+      page.lockVersion,
+    );
+    revalidatePath("/", "layout");
+    return {};
+  } catch (error) {
+    if (error instanceof ValidationError) return { error: error.messages.join("、") };
+    if (error instanceof StaleError) return { error: "ほかの人が同時に更新しました。もう一度試してください。" };
+    if (error instanceof NotFoundError) return { error: "ページが見つかりません（削除された可能性があります）。" };
     throw error;
   }
 }

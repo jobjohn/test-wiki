@@ -1,9 +1,7 @@
-import { FilePlus } from "lucide-react";
 import type { Metadata } from "next";
 import { PageForm } from "@/components/PageForm";
-import { PageTitle } from "@/components/PageTitle";
 import { requireAccess } from "@/lib/access";
-import { folderOptions, getFolder } from "@/lib/folders";
+import { getFolder } from "@/lib/folders";
 import { first } from "@/lib/params";
 import { listTagNames } from "@/lib/pages";
 
@@ -17,11 +15,11 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="flex flex-col gap-5 max-md:-mb-16 max-md:h-[calc(100svh-var(--header-height)-1.5rem)] max-md:min-h-0">
-      <PageTitle className="shrink-0" icon={FilePlus}>新規ページ作成</PageTitle>
+      {/* タイトルの入力欄が見出しを兼ねるので、見出しは読み上げ用にだけ残す */}
+      <h1 className="sr-only">新規ページ作成</h1>
       <PageForm
         pageId={null}
         initial={{ title, body: "", folderId, position: "", tags: "", lockVersion: 0 }}
-        folders={folderOptions()}
         tagSuggestions={listTagNames()}
         cancelHref={folderId ? `/folders/${folderId}` : "/"}
       />

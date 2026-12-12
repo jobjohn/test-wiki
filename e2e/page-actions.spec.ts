@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveAndOpenPage } from "./save";
 
 const EMAIL = "e2e@example.com";
 const PASSWORD = "e2e-password-123";
@@ -31,8 +32,7 @@ test.describe("記事の操作メニュー", () => {
     await page.goto("/pages/new");
     await page.locator("#title").fill("第一画面の本文");
     await page.locator("#body").fill("ここが本文の書き出しです。");
-    await page.getByRole("button", { name: "保存" }).click();
-    await page.waitForURL(/\/pages\/\d+$/);
+    await saveAndOpenPage(page);
 
     const body = page.locator("article .markdown-body");
     await expect(body).toBeVisible();

@@ -39,11 +39,8 @@ test.describe("NativeSelect の文字サイズ", () => {
     expect(await fontSize(page, "#token-scope")).toBe("16px");
     expect(await fontSize(page, "#token-expiry")).toBe("16px");
 
-    await page.goto("/pages/new");
-    expect(await fontSize(page, "#folderId")).toBe("16px");
-
+    // 編集画面のフォルダ選択はなくなったので、アカウント画面の select で確かめる
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect(await fontSize(page, "#folderId")).toBe("14px");
     await page.goto("/account");
     expect(await fontSize(page, "#token-scope")).toBe("14px");
     expect(await fontSize(page, "#token-expiry")).toBe("14px");

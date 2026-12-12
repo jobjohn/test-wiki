@@ -1,12 +1,10 @@
-import { Pencil } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageForm } from "@/components/PageForm";
-import { PageTitle } from "@/components/PageTitle";
 import { requireAccess } from "@/lib/access";
-import { folderOptions } from "@/lib/folders";
 import { parseId } from "@/lib/params";
-import { getPage, listTagNames, tagList } from "@/lib/pages";
+import { frontMatterTags } from "@/lib/front-matter";
+import { getPage, listTagNames } from "@/lib/pages";
 import { positionField } from "@/lib/form";
 
 export const metadata: Metadata = { title: "ページを編集" };
@@ -20,19 +18,19 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
   return (
     // 狭い画面ではタイトル以外を残りの高さに収め、保存バーを画面下に残す（本文欄がスクロールする）
     <div className="flex flex-col gap-5 max-md:-mb-16 max-md:h-[calc(100svh-var(--header-height)-1.5rem)] max-md:min-h-0">
-      <PageTitle className="shrink-0" icon={Pencil}>ページを編集</PageTitle>
+      {/* タイトルの入力欄が見出しを兼ねるので、見出しは読み上げ用にだけ残す */}
+      <h1 className="sr-only">ページを編集</h1>
       <PageForm
-        key={`${page.id}-${page.lockVersion}`}
+        key={page.id}
         pageId={page.id}
         initial={{
           title: page.title,
           body: page.body,
           folderId: page.folderId === null ? "" : String(page.folderId),
           position: positionField(page.position),
-          tags: tagList(page.id),
+          tags: (frontMatterTags(page.body) ?? []).join(", "),
           lockVersion: page.lockVersion,
         }}
-        folders={folderOptions()}
         tagSuggestions={listTagNames()}
         cancelHref={`/pages/${page.id}`}
       />

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Browser, type BrowserContext, expect, test, type Page } from "@playwright/test";
+import { saveAndOpenPage } from "./save";
 
 const EMAIL = "e2e@example.com";
 const PASSWORD = "e2e-password-123";
@@ -90,7 +91,7 @@ test.describe("アクセシビリティ（axe）", () => {
     await page.locator("#body").fill(
       ["本文の書き出しです。", "", "- [x] 完了した作業", "- [ ] 残作業", "", "|  | 名前 |", "| --- | --- |", "| 1 | 値 |", "", "```", "const value = \"abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz\";", "```"].join("\n"),
     );
-    await page.getByRole("button", { name: "保存" }).click();
+    await saveAndOpenPage(page);
     await expect(page.getByRole("heading", { level: 1, name: "アクセシビリティの確認" })).toBeVisible();
 
     const checkbox = page.locator('article input[type="checkbox"]').first();

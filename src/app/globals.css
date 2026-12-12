@@ -313,6 +313,8 @@
   .markdown-body :is(p, ul, ol, blockquote, table, pre) { margin: 0 0 1em; }
   .markdown-body :is(ul, ol) { padding-left: 2em; }
   .markdown-body ul { list-style: disc; }
+  .markdown-body ul ul { list-style: circle; }
+  .markdown-body ul ul ul { list-style: square; }
   .markdown-body ol { list-style: decimal; }
   .markdown-body li + li { margin-top: 0.2em; }
   .markdown-body a { color: var(--link); text-decoration: underline; }
