@@ -3,7 +3,10 @@
 import { Bookmark, ChevronRight, FilePlus, FileText, Folder, FolderOpen, FolderPlus, History, House, Paperclip, Tags, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type DragEvent } from "react";
+import { toast } from "sonner";
+import { moveFolderAction } from "@/actions/folders";
+import { movePageAction } from "@/actions/pages";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sidebar as SidebarRoot,
@@ -26,6 +29,11 @@ export interface TreeData {
   folders: { id: number; name: string; parentId: number | null }[];
   pages: { id: number; title: string; folderId: number | null }[];
 }
+
+type DragItem = { kind: "page" | "folder"; id: number };
+
+// 作成ボタンを押したときの手応え（押している間だけ縮んで、色が付く）
+const PRESS = "duration-100 active:scale-90 active:bg-sidebar-accent active:text-sidebar-accent-foreground";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: House, match: (p: string) => p === "/" },
@@ -86,6 +94,68 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
       return next;
     });
 
+  // ---- ドラッグ＆ドロップでの移動（編集できるユーザーだけ。移動先 null はトップ） ----
+  const [dragging, setDragging] = useState<DragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<number | null | undefined>(undefined);
+
+  const canDrop = (item: DragItem | null, target: number | null) => {
+    if (!item) return false;
+    if (item.kind === "page") return (tree?.pages.find((p) => p.id === item.id)?.folderId ?? null) !== target;
+    if ((parentOf.get(item.id) ?? null) === target) return false;
+    // 自分自身やサブフォルダの中へは入れられない
+    for (let id = target, guard = 0; id !== null && guard < 100; id = parentOf.get(id) ?? null, guard++) if (id === item.id) return false;
+    return true;
+  };
+
+  const endDrag = () => {
+    setDragging(null);
+    setDropTarget(undefined);
+  };
+
+  const move = async (item: DragItem, target: number | null) => {
+    const result = item.kind === "page" ? await movePageAction(item.id, target) : await moveFolderAction(item.id, target);
+    if (result.error) toast.error(`移動できませんでした: ${result.error}`);
+    else if (target !== null) setOpen(target, true);
+  };
+
+  const dragProps = (item: DragItem) =>
+    canEdit
+      ? {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.stopPropagation();
+            e.dataTransfer.effectAllowed = "move";
+            setDragging(item);
+          },
+          onDragEnd: endDrag,
+        }
+      : {};
+
+  const dropProps = (target: number | null) =>
+    canEdit
+      ? {
+          "data-drop-target": dropTarget === target || undefined,
+          onDragOver: (e: DragEvent) => {
+            if (!canDrop(dragging, target)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            setDropTarget(target);
+          },
+          onDragLeave: (e: DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget((t) => (t === target ? undefined : t));
+          },
+          onDrop: (e: DragEvent) => {
+            if (!canDrop(dragging, target)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const item = dragging!;
+            endDrag();
+            void move(item, target);
+          },
+        }
+      : {};
+
   const renderItems = (parentId: number | null) => (
     <>
       {(folderChildren.get(parentId) ?? []).map((folder) => {
@@ -93,13 +163,32 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
         const active = current.folderId === folder.id;
         return (
           <Collapsible key={`f${folder.id}`} asChild open={open} onOpenChange={(value) => setOpen(folder.id, value)}>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={active}>
-                <Link href={`/folders/${folder.id}`} aria-current={active ? "page" : undefined}>
+            <SidebarMenuItem {...dropProps(folder.id)} className="rounded-md data-drop-target:bg-sidebar-accent data-drop-target:ring-2 data-drop-target:ring-sidebar-ring">
+              <SidebarMenuButton
+                asChild
+                isActive={active}
+                className={canEdit ? "max-md:pr-[8.5rem] md:group-focus-within/menu-item:pr-18 md:group-hover/menu-item:pr-18" : undefined}
+              >
+                <Link href={`/folders/${folder.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "folder", id: folder.id })}>
                   {open ? <FolderOpen aria-hidden /> : <Folder aria-hidden />}
                   <span>{folder.name}</span>
                 </Link>
               </SidebarMenuButton>
+              {/* フォルダの中に作るボタンは、ホバー（キーボードではフォーカス）したときだけ出す */}
+              {canEdit && (
+                <>
+                  <SidebarMenuAction asChild showOnHover className={`max-md:right-22 md:right-12 ${PRESS}`}>
+                    <Link href={`/folders/new?parent_id=${folder.id}`} aria-label={`${folder.name}にフォルダを作成`} title="フォルダを作成">
+                      <FolderPlus aria-hidden />
+                    </Link>
+                  </SidebarMenuAction>
+                  <SidebarMenuAction asChild showOnHover className={`max-md:right-11 md:right-6.5 ${PRESS}`}>
+                    <Link href={`/pages/new?folder_id=${folder.id}`} aria-label={`${folder.name}にページを作成`} title="ページを作成">
+                      <FilePlus aria-hidden />
+                    </Link>
+                  </SidebarMenuAction>
+                </>
+              )}
               <CollapsibleTrigger asChild>
                 <SidebarMenuAction className="data-[state=open]:rotate-90" aria-label={`${folder.name}を${open ? "閉じる" : "開く"}`}>
                   <ChevronRight aria-hidden />
@@ -117,7 +206,7 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
         return (
           <SidebarMenuItem key={`p${page.id}`}>
             <SidebarMenuButton asChild isActive={active}>
-              <Link href={`/pages/${page.id}`} aria-current={active ? "page" : undefined}>
+              <Link href={`/pages/${page.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "page", id: page.id })}>
                 <FileText aria-hidden />
                 <span>{page.title}</span>
               </Link>
@@ -152,13 +241,16 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
         </SidebarGroup>
 
         {/* アイコン表示ではツリーを隠す（フォルダ・ページのアイコンだけでは区別がつかない） */}
-        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+        <SidebarGroup
+          className="rounded-md group-data-[collapsible=icon]:hidden data-drop-target:bg-sidebar-accent/50 data-drop-target:ring-2 data-drop-target:ring-sidebar-ring"
+          {...dropProps(null)}
+        >
           <SidebarGroupLabel>ページ</SidebarGroupLabel>
           {canEdit && (
             <>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <SidebarGroupAction asChild className="max-md:right-14 md:right-10">
+                  <SidebarGroupAction asChild className={`max-md:right-14 md:right-10 ${PRESS}`}>
                     <Link href="/folders/new" aria-label="新しいフォルダ">
                       <FolderPlus aria-hidden />
                     </Link>
@@ -168,7 +260,7 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <SidebarGroupAction asChild>
+                  <SidebarGroupAction asChild className={PRESS}>
                     <Link href="/pages/new" aria-label="新しいページ">
                       <FilePlus aria-hidden />
                     </Link>

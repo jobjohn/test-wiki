@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveAndOpenPage } from "./save";
 
 const EMAIL = "e2e@example.com";
 const PASSWORD = "e2e-password-123";
@@ -66,4 +67,46 @@ test("サイドバーはドラッグで幅を変え、細くするとアイコ�
   await rail.focus();
   await page.keyboard.press("ArrowRight");
   await expect(rail).toHaveAttribute("aria-valuenow", "376");
+});
+
+test("フォルダにホバーすると作成ボタンが出て、ページやフォルダをドラッグで移動できる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  const stamp = Date.now().toString(36);
+  const folderA = `移動先A-${stamp}`;
+  const folderB = `移動するB-${stamp}`;
+  const pageTitle = `移動するページ-${stamp}`;
+  const sidebar = page.locator("[data-slot=sidebar]");
+
+  for (const name of [folderA, folderB]) {
+    await page.goto("/folders/new");
+    await page.locator("#name").fill(name);
+    await page.getByRole("button", { name: "保存" }).click();
+    await page.waitForURL(/\/folders\/\d+$/);
+  }
+  await page.goto("/pages/new");
+  await page.locator("#title").fill(pageTitle);
+  await page.locator("#body").fill("ドラッグで移動する");
+  await saveAndOpenPage(page);
+
+  // 作成ボタンはホバーしたときだけ見える
+  const folderRow = sidebar.getByRole("listitem").filter({ has: page.getByRole("link", { name: folderA, exact: true }) });
+  const createPage = folderRow.getByRole("link", { name: `${folderA}にページを作成` });
+  await expect(createPage).toHaveCSS("opacity", "0");
+  await folderRow.getByRole("link", { name: folderA, exact: true }).hover();
+  await expect(createPage).toHaveCSS("opacity", "1");
+  await expect(folderRow.getByRole("link", { name: `${folderA}にフォルダを作成` })).toHaveCSS("opacity", "1");
+
+  // ページをフォルダ A へ
+  await sidebar.getByRole("link", { name: pageTitle, exact: true }).dragTo(sidebar.getByRole("link", { name: folderA, exact: true }));
+  await expect(folderRow.getByRole("link", { name: pageTitle, exact: true })).toBeVisible();
+
+  // フォルダ B をフォルダ A の中へ
+  await sidebar.getByRole("link", { name: folderB, exact: true }).dragTo(sidebar.getByRole("link", { name: folderA, exact: true }));
+  await expect(folderRow.getByRole("link", { name: folderB, exact: true })).toBeVisible();
+
+  // ページをトップ（「ページ」の見出し）へ戻す
+  await sidebar.getByRole("link", { name: pageTitle, exact: true }).dragTo(sidebar.getByText("ページ", { exact: true }));
+  await expect(folderRow.getByRole("link", { name: pageTitle, exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: pageTitle, exact: true })).toBeVisible();
 });

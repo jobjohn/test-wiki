@@ -56,3 +56,22 @@ export async function deleteFolderAction(id: number) {
     throw error;
   }
 }
+
+/** サイドバーのドラッグ＆ドロップで、フォルダを別のフォルダ（null はトップ）の中へ移す */
+export async function moveFolderAction(id: number, parentId: number | null): Promise<{ error?: string }> {
+  const guard = await guardAction("edit");
+  if ("error" in guard) return { error: guard.error };
+  const folder = getFolder(id);
+  if (!folder) return { error: "フォルダが見つかりません（削除された可能性があります）。" };
+  if (folder.parentId === parentId) return {};
+  try {
+    // 自分の中への移動や、移動先での名前の重複は updateFolder の検証で断る
+    updateFolder(id, { name: folder.name, parentId, position: folder.position });
+    revalidatePath("/", "layout");
+    return {};
+  } catch (error) {
+    if (error instanceof ValidationError) return { error: error.messages.join("、") };
+    if (error instanceof NotFoundError) return { error: "フォルダが見つかりません（削除された可能性があります）。" };
+    throw error;
+  }
+}

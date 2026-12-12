@@ -41,7 +41,8 @@ test.describe("狭い画面のタップ領域", () => {
     assertAtLeast44(await page.getByRole("link", { name: "新規ページ" }).boundingBox());
 
     await menu.click();
-    const toggle = page.getByRole("button", { name: /を(開く|閉じる)$/ });
+    // ほかのテストで作ったフォルダもあるので、先頭のフォルダで測る
+    const toggle = page.getByRole("button", { name: /を(開く|閉じる)$/ }).first();
     await expect(toggle).toBeVisible();
     assertAtLeast44(await toggle.boundingBox());
     assertAtLeast44(await page.getByRole("link", { name: "新しいフォルダ" }).boundingBox());

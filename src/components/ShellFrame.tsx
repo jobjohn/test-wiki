@@ -94,7 +94,8 @@ export function ShellFrame({
           本文へスキップ
         </a>
         <header className="sticky top-0 z-30 flex h-(--header-height) items-center gap-2 border-b bg-background px-3 md:gap-3 md:px-4">
-          <SidebarTrigger className="max-md:size-11" />
+          {/* アイコンの縦の列を、サイドバーのメニューのアイコンにそろえる */}
+          <SidebarTrigger className="max-md:size-11 md:-ml-1.5" />
 
           <Button variant="ghost" asChild className="min-w-0">
             <Link href="/" aria-label={wikiName}>
