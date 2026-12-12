@@ -171,7 +171,8 @@ describe("create_page / update_page", () => {
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchObject({ id, revision: 2, lockVersion: 1 });
     const page = getPage(id)!;
-    expect(page).toMatchObject({ title: "更新対象", body: "新しい本文", position: 3, lockVersion: 1 });
+    // タグを送らず、front matter のない本文を送ったときは今のタグを残す（本文の front matter に書き戻す）
+    expect(page).toMatchObject({ title: "更新対象", body: "---\ntags: x y\n---\n新しい本文", position: 3, lockVersion: 1 });
     expect(tagList(id).split(", ").sort()).toEqual(["x", "y"]);
     expect(latestRevision(id)).toMatchObject({ number: 2, source: "mcp", summary: "AI が更新" });
     // 画面の履歴（初版）は source なしのまま
@@ -179,7 +180,7 @@ describe("create_page / update_page", () => {
 
     const titleOnly = await call(writeToken, "update_page", { id, lock_version: 1, title: "更新対象（改）", tags: ["z"] });
     expect(titleOnly.isError).toBeFalsy();
-    expect(getPage(id)).toMatchObject({ title: "更新対象（改）", body: "新しい本文" });
+    expect(getPage(id)).toMatchObject({ title: "更新対象（改）", body: "---\ntags: z\n---\n新しい本文" });
     expect(tagList(id)).toBe("z");
   });
 

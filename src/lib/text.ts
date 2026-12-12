@@ -1,3 +1,5 @@
+import { normalizeTags } from "./front-matter";
+
 /** 連続する空白（全角含む）を 1 つにして前後を除く */
 export function squish(value: string): string {
   return value.replace(/[\s　]+/g, " ").trim();
@@ -22,15 +24,5 @@ export function now(): string {
 
 /** カンマ・読点・空白区切りのタグ入力を分解する */
 export function parseTagList(value: string): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of value.split(/[,、，\s　]+/)) {
-    const name = raw.replace(/\//g, "").trim().slice(0, 50);
-    const key = keyOf(name);
-    if (name && !seen.has(key)) {
-      seen.add(key);
-      result.push(name);
-    }
-  }
-  return result;
+  return normalizeTags([value]);
 }

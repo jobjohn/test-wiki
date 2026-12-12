@@ -1,6 +1,7 @@
 import { all, get, getDb, run, transaction } from "./db";
 import { NotFoundError, StaleError, ValidationError } from "./errors";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
+import { frontMatterTags, setFrontMatterTags } from "./front-matter";
 import { writePageLinks } from "./page-links";
 import { renameWikiLinks } from "./wikilinks";
 
@@ -207,7 +208,11 @@ export interface PageInput {
   body: string;
   folderId: number | null;
   position: number;
-  tags: string;
+  /**
+   * タグ（カンマ・空白区切り）。ページのタグは本文先頭の front matter（tags: a b c）が正で、
+   * 指定したときだけ本文の front matter をこの内容に書き換える（MCP など、本文と別にタグを送るとき）
+   */
+  tags?: string;
   summary?: string;
   /** 版番号の上げ方（既定はパッチ）。作成時は使わない（最初の版は 0.1.0） */
   bump?: VersionBump;
@@ -269,8 +274,25 @@ function recordRevision(pageId: number, title: string, body: string, summary: st
   );
 }
 
+/**
+ * 本文とタグをそろえる。タグを指定されたら front matter に書き込み、本文の front matter からタグ一覧を作る。
+ * 並びだけ違う同じタグなら、今の並び（本文、なければ保存済みの本文の front matter）を保つ
+ */
+function bodyWithTags(data: PageInput, currentBody?: string): { body: string; tags: string[] } {
+  let body = normalizeBody(data.body);
+  if (data.tags !== undefined) {
+    const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((n) => b.some((m) => keyOf(m) === keyOf(n)));
+    const own = frontMatterTags(body);
+    const reference = own ?? (currentBody === undefined ? null : frontMatterTags(currentBody)) ?? [];
+    const next = parseTagList(data.tags);
+    const tags = sameSet(next, reference) ? reference : next;
+    if (!own || !sameSet(tags, own) || tags.some((t, i) => t !== own[i])) body = setFrontMatterTags(body, tags);
+  }
+  return { body, tags: frontMatterTags(body) ?? [] };
+}
+
 export function createPage(data: PageInput): number {
-  const body = normalizeBody(data.body);
+  const { body, tags } = bodyWithTags(data);
   return withTitleClashAsValidation(() =>
     transaction(() => {
       const title = validate(data);
@@ -285,7 +307,7 @@ export function createPage(data: PageInput): number {
         timestamp,
         timestamp,
       ).lastInsertRowid;
-      replaceTags(id, parseTagList(data.tags));
+      replaceTags(id, tags);
       recordRevision(id, title, body, data.summary || "作成", data.userId, data.source ?? null);
       writePageLinks(getDb(), id, body);
       return id;
@@ -321,11 +343,11 @@ function relinkRenamedPage(pageId: number, oldTitle: string, newTitle: string, u
  * 改名したときは、他のページの [[旧タイトル]] リンクも同じトランザクションで書き換え、その件数を返す
  */
 export function updatePage(id: number, data: PageInput, lockVersion: number): { relinkedPages: number } {
-  const body = normalizeBody(data.body);
   return withTitleClashAsValidation(() =>
     transaction(() => {
       const current = getPage(id);
       if (!current) throw new NotFoundError("page not found");
+      const { body, tags } = bodyWithTags(data, current.body);
       const title = validate(data, id);
       const renamed = keyOf(title) !== keyOf(current.title);
       // ページ自身が [[旧タイトル]] へ自己リンクしていた場合も新しいタイトルへ合わせる
@@ -344,7 +366,7 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
       );
       if (result.changes === 0) throw new StaleError();
       const previousTags = tagList(id);
-      replaceTags(id, parseTagList(data.tags));
+      replaceTags(id, tags);
       // 表示順だけの変更では版を残さない
       const changed = title !== current.title || finalBody !== current.body || tagList(id) !== previousTags || data.folderId !== current.folderId;
       if (changed) recordRevision(id, title, finalBody, data.summary, data.userId, data.source ?? null, data.bump);

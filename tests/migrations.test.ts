@@ -204,6 +204,6 @@ describe("マイグレーション", () => {
       at("index_sessions_on_expires_at"),
       at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([5, 4, 3, 2, 1].map((n) => MIGRATIONS.length - n));
+    expect(order).toEqual([6, 5, 4, 3, 2].map((n) => MIGRATIONS.length - n));
   });
 });

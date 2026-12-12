@@ -146,7 +146,7 @@ describe("ページと履歴", () => {
     updatePage(id, input({ title: "タグ復元", body: "v2", tags: "新しいタグ" }), getPage(id)!.lockVersion);
     expect(restoreScope(getRevision(id, 1)!)).toBe("full");
     restoreRevision(id, 1, null);
-    expect(getPage(id)).toMatchObject({ body: "v1", folderId: folder });
+    expect(getPage(id)).toMatchObject({ body: "---\ntags: 古いタグ\n---\nv1", folderId: folder });
     expect(tagList(id)).toBe("古いタグ");
     expect(latestRevision(id)).toMatchObject({ number: 3, tags: "古いタグ", folderId: folder });
   });
@@ -158,7 +158,7 @@ describe("ページと履歴", () => {
     getDb().prepare("DELETE FROM folders WHERE id = ?").run(folder);
     expect(restoreScope(getRevision(id, 1)!)).toBe("folderMissing");
     restoreRevision(id, 1, null);
-    expect(getPage(id)).toMatchObject({ body: "v1", folderId: null });
+    expect(getPage(id)).toMatchObject({ body: "---\ntags: t1\n---\nv1", folderId: null });
     expect(tagList(id)).toBe("t1");
   });
 
@@ -172,7 +172,8 @@ describe("ページと履歴", () => {
     expect(restoreScope(getRevision(id, 1)!)).toBe("titleAndBody");
     expect(restoreDescription("titleAndBody")).toMatch(/タイトルと本文だけ/);
     restoreRevision(id, 1, null);
-    expect(getPage(id)).toMatchObject({ title: "古い版", body: "v1", folderId: folder });
+    // タグは今のまま（本文の front matter も今のタグに合わせる）
+    expect(getPage(id)).toMatchObject({ title: "古い版", body: "---\ntags: 今のタグ\n---\nv1", folderId: folder });
     expect(tagList(id)).toBe("今のタグ");
   });
 
@@ -252,7 +253,7 @@ describe("改名とリンクの書き換え", () => {
 
     const result = updatePage(target, input({ title: "改名後", userId }), getPage(target)!.lockVersion);
     expect(result).toEqual({ relinkedPages: 1 });
-    expect(getPage(source)!.body).toBe("[[改名後]] と [[改名後|別名]]");
+    expect(getPage(source)!.body).toBe("---\ntags: 残るタグ\n---\n[[改名後]] と [[改名後|別名]]");
     expect(getPage(source)!.lockVersion).toBe(sourceLock + 1);
     expect(tagList(source)).toBe("残るタグ");
     expect(latestRevision(source)).toMatchObject({ number: 2, userName: "改名 花子", summary: "「改名前」→「改名後」の改名に合わせてリンクを更新" });

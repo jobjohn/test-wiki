@@ -7,6 +7,7 @@ import type { VerifiedToken } from "../api-tokens";
 import { BOOKMARK_DESCRIPTION_MAX_LENGTH, BOOKMARK_TAGS_MAX, BOOKMARK_TITLE_MAX_LENGTH, BOOKMARK_URL_MAX_LENGTH, parseHttpUrl } from "../bookmark-utils";
 import { createBookmark, findBookmarkByUrl, getBookmark, updateBookmark } from "../bookmarks";
 import { NotFoundError, StaleError, ValidationError } from "../errors";
+import { frontMatterTags } from "../front-matter";
 import { createPage, getPage, latestRevision, TITLE_MAX_LENGTH, tagsForPage, updatePage } from "../pages";
 import { allowAttempt } from "../rate-limit";
 import { getSettings } from "../settings";
@@ -106,7 +107,7 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
       inputSchema: {
         title: z.string().min(1).max(TITLE_MAX_LENGTH).describe("ページのタイトル（既存のページと重複できません）"),
         body: z.string().max(PAGE_BODY_MAX_LENGTH).describe(`本文（Markdown、最大 ${PAGE_BODY_MAX_LENGTH} 文字）`),
-        tags: tagsSchema.optional(),
+        tags: tagsSchema.optional().describe("タグ。本文先頭の front matter（tags: a b c）に書き込まれます。省略すると本文の front matter のタグを使います（タグ名に空白は使えません）"),
         folder_id: z.number().int().positive().optional().describe("フォルダの id（list_pages で確認できます。省略するとルート）"),
         summary: z.string().max(200).optional().describe("変更履歴に残す要約"),
       },
@@ -118,7 +119,8 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
         body,
         folderId: folder_id ?? null,
         position: 0,
-        tags: tags === undefined ? "" : tagsToString(tags),
+        // 省略したときは本文の front matter（tags: a b c）のタグをそのまま使う
+        tags: tags === undefined ? undefined : tagsToString(tags),
         summary,
         userId: user.id,
         source: "mcp",
@@ -138,7 +140,7 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
         lock_version: z.number().int().min(0).describe("get_page で取得した lockVersion（古いと更新できません）"),
         title: z.string().min(1).max(TITLE_MAX_LENGTH).optional().describe("新しいタイトル"),
         body: z.string().max(PAGE_BODY_MAX_LENGTH).optional().describe(`新しい本文の全体（Markdown、最大 ${PAGE_BODY_MAX_LENGTH} 文字）`),
-        tags: tagsSchema.optional(),
+        tags: tagsSchema.optional().describe("タグ。本文先頭の front matter（tags: a b c）に書き込まれます。省略すると本文の front matter のタグを使います（タグ名に空白は使えません）"),
         folder_id: z.number().int().positive().nullable().optional().describe("移動先フォルダの id（null でルート）"),
         summary: z.string().max(200).optional().describe("変更履歴に残す要約"),
         confirm_shrink: z
@@ -177,7 +179,13 @@ export function registerWriteTools(server: McpServer, auth: McpAuth | undefined,
             body: args.body ?? current.body,
             folderId: args.folder_id === undefined ? current.folderId : args.folder_id,
             position: current.position,
-            tags: args.tags === undefined ? tagsForPage(id).map((t) => t.name).join(",") : tagsToString(args.tags),
+            // 省略したときは本文の front matter のタグを使う。本文も省略したか、front matter に tags のない本文なら今のタグのまま
+            tags:
+              args.tags !== undefined
+                ? tagsToString(args.tags)
+                : args.body !== undefined && frontMatterTags(args.body) === null
+                  ? tagsForPage(id).map((t) => t.name).join(",")
+                  : undefined,
             summary: args.summary,
             userId: user.id,
             source: "mcp",

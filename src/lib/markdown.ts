@@ -9,6 +9,7 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import type { Link, PhrasingContent, Root, Text } from "mdast";
+import { stripFrontMatter } from "./front-matter";
 import { pageIdsByTitle } from "./pages";
 import { keyOf } from "./text";
 import { extractWikiLinkTitles, WIKI_LINK } from "./wikilinks";
@@ -145,7 +146,9 @@ const processor = unified()
  * Markdown（GitHub 形式）を安全な HTML に変換する。
  * 生の HTML は出力されず、リンク先・属性も許可リストで制限される。
  */
-export function renderMarkdown(source: string): string {
+export function renderMarkdown(markdown: string): string {
+  // front matter（タグなどの付帯情報）は本文として表示しない
+  const source = stripFrontMatter(markdown);
   const ids = pageIdsByTitle(extractWikiLinkTitles(source));
   currentResolver = (title) => ids.get(keyOf(title));
   try {

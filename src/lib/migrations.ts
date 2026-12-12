@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { frontMatterTags, setFrontMatterTags } from "./front-matter";
 import { rebuildPageLinks } from "./page-links";
 import { backfillUploadAccessKeys } from "./upload-keys";
 
@@ -286,10 +287,31 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE revisions ADD COLUMN version TEXT NOT NULL DEFAULT '';
   UPDATE revisions SET version = '0.1.' || (number - 1);
   `,
+  // ページのタグを本文先頭の front matter（tags: a b c）に書き出す。中身は backfillTagFrontMatter（SQL だけでは書けない）
+  `
+  SELECT 'tags-front-matter';
+  `,
 ];
+
+/** タグのあるページの本文に、front matter の tags を書き足す（本文だけでタグまで完結させる） */
+function backfillTagFrontMatter(db: DatabaseSync) {
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.body, group_concat(t.name, ' ') AS tags
+       FROM pages p JOIN taggings tg ON tg.page_id = p.id JOIN tags t ON t.id = tg.tag_id
+       GROUP BY p.id`,
+    )
+    .all() as { id: number; body: string; tags: string }[];
+  const update = db.prepare("UPDATE pages SET body = ? WHERE id = ?");
+  for (const row of rows) {
+    if (frontMatterTags(row.body) !== null) continue;
+    update.run(setFrontMatterTags(row.body, row.tags.split(" ")), row.id);
+  }
+}
 
 /** SQL だけでは書けない移行処理。キーは MIGRATIONS の添字で、その SQL の直後（初期データ投入の後）に実行する */
 export const MIGRATION_BACKFILLS: Record<number, (db: DatabaseSync) => void> = {
   [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_links"))]: rebuildPageLinks,
   [MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN access_key"))]: backfillUploadAccessKeys,
+  [MIGRATIONS.findIndex((sql) => sql.includes("tags-front-matter"))]: backfillTagFrontMatter,
 };
