@@ -10,14 +10,14 @@ import { requireAccess } from "@/lib/access";
 import { tagHref } from "@/lib/front-matter";
 import { homePageTitle } from "@/lib/env";
 import { listChildFolders } from "@/lib/folders";
-import { countPages, findPageByTitle, listRecentPages, listTagsWithCounts } from "@/lib/pages";
+import { countPages, findPageByTitle, listRecentPages, listTagsByRootFolder } from "@/lib/pages";
 import { canEdit, isAdmin } from "@/lib/users";
 
 export default async function HomePage() {
   const { user, settings } = await requireAccess();
   const home = findPageByTitle(homePageTitle());
   const recent = listRecentPages(10);
-  const tags = listTagsWithCounts();
+  const tagGroups = listTagsByRootFolder();
   const folders = listChildFolders(null);
 
   return (
@@ -144,15 +144,34 @@ export default async function HomePage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3">
-              {tags.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {tags.map((tag) => (
-                    <Badge key={tag.id} variant="highlight" asChild>
-                      <Link href={tagHref(tag.name)}>
-                        <Tag aria-hidden />
-                        {tag.name} {tag.count}
-                      </Link>
-                    </Badge>
+              {tagGroups.length ? (
+                <div className="grid gap-3">
+                  {tagGroups.map((group) => (
+                    <div key={group.folderId ?? "root"} className="grid gap-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        {group.folderId !== null ? (
+                          <Link href={`/folders/${group.folderId}`} className="inline-flex items-center gap-1 hover:text-foreground">
+                            <Folder className="size-3.5" aria-hidden />
+                            {group.folderName}
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <FileText className="size-3.5" aria-hidden />
+                            {group.folderName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.tags.map((tag) => (
+                          <Badge key={tag.id} variant="highlight" asChild>
+                            <Link href={`${tagHref(tag.name)}?folder=${group.folderId ?? "root"}`}>
+                              <Tag aria-hidden />
+                              {tag.name} {tag.count}
+                            </Link>
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               ) : (

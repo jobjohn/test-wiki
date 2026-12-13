@@ -1,5 +1,6 @@
 import { all, get, getDb, run, transaction } from "./db";
 import { NotFoundError, StaleError, ValidationError } from "./errors";
+import { listFolders, selfAndDescendantIds } from "./folders";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
 import { frontMatterTags, hasLegacyFrontMatterTags, setFrontMatterTags, tagHref } from "./front-matter";
 import { writePageLinks } from "./page-links";
@@ -162,8 +163,139 @@ export const findTagByName = (name: string): Tag | undefined => get<Tag>("SELECT
 export const pagesForTag = (tagId: number): Page[] =>
   all<PageRow>("SELECT p.* FROM pages p JOIN taggings tg ON tg.page_id = p.id WHERE tg.tag_id = ? ORDER BY p.title_key", tagId).map(mapPage);
 
+/** 指定したルートフォルダ配下（folderId === null はルート直下）にある、指定タグのページ一覧 */
+export function pagesForTagInRootFolder(tagId: number, rootFolderId: number | null): Page[] {
+  if (rootFolderId === null) {
+    return all<PageRow>(
+      "SELECT p.* FROM pages p JOIN taggings tg ON tg.page_id = p.id WHERE tg.tag_id = ? AND p.folder_id IS NULL ORDER BY p.title_key",
+      tagId,
+    ).map(mapPage);
+  }
+  const folderIds = selfAndDescendantIds(rootFolderId);
+  return all<PageRow>(
+    `SELECT p.* FROM pages p JOIN taggings tg ON tg.page_id = p.id
+     WHERE tg.tag_id = ? AND p.folder_id IN (${folderIds.map(() => "?").join(",")})
+     ORDER BY p.title_key`,
+    tagId,
+    ...folderIds,
+  ).map(mapPage);
+}
+
+export interface TagGraphData {
+  nodes: { id: string; label: string; kind: "page" | "tag"; href: string }[];
+  links: [string, string][];
+}
+
+export interface RootFolderTags {
+  /** ルートフォルダ ID（ルート直下ページは null） */
+  folderId: number | null;
+  /** ルートフォルダ名（ルート直下ページは「ルート直下」） */
+  folderName: string;
+  /** このルートフォルダ配下で使われているタグと件数 */
+  tags: (Tag & { count: number })[];
+}
+
+export interface RootFolderTagGraph extends RootFolderTags {
+  /** このルートフォルダ配下のページ・タグ・リンクだけで構成したグラフ */
+  graph: TagGraphData;
+}
+
+/** フォルダ ID → 最上位（ルート）フォルダ ID の対応表を作る */
+function buildRootFolderMap() {
+  const folders = listFolders();
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const rootFolders = folders.filter((f) => f.parentId === null);
+  const rootOf = (folderId: number | null): number | null => {
+    if (folderId === null) return null;
+    let current = byId.get(folderId);
+    const seen = new Set<number>();
+    while (current && current.parentId !== null && !seen.has(current.id)) {
+      seen.add(current.id);
+      const parent = byId.get(current.parentId);
+      if (!parent) break;
+      current = parent;
+    }
+    return current?.id ?? null;
+  };
+  return { rootFolders, rootOf };
+}
+
+/** タグのあるルートフォルダごとに、その配下のタグと件数をまとめて返す */
+export function listTagsByRootFolder(): RootFolderTags[] {
+  const { rootFolders, rootOf } = buildRootFolderMap();
+  const rows = all<{ folder_id: number | null; tag_id: number; name: string; name_key: string }>(
+    `SELECT p.folder_id, t.id AS tag_id, t.name, t.name_key
+     FROM taggings tg
+     JOIN pages p ON p.id = tg.page_id
+     JOIN tags t ON t.id = tg.tag_id`,
+  );
+
+  const grouped = new Map<number | null, Map<number, { id: number; name: string; nameKey: string; count: number }>>();
+  for (const row of rows) {
+    const rootId = rootOf(row.folder_id);
+    const bucket = grouped.get(rootId) ?? new Map();
+    const existing = bucket.get(row.tag_id);
+    if (existing) existing.count++;
+    else bucket.set(row.tag_id, { id: row.tag_id, name: row.name, nameKey: row.name_key, count: 1 });
+    grouped.set(rootId, bucket);
+  }
+
+  const toList = (bucket: Map<number, { id: number; name: string; nameKey: string; count: number }>) =>
+    [...bucket.values()]
+      .sort((a, b) => a.nameKey.localeCompare(b.nameKey))
+      .map(({ id, name, count }) => ({ id, name, count }));
+
+  const result: RootFolderTags[] = [];
+  for (const folder of rootFolders) {
+    const bucket = grouped.get(folder.id);
+    if (bucket?.size) result.push({ folderId: folder.id, folderName: folder.name, tags: toList(bucket) });
+  }
+  const uncategorized = grouped.get(null);
+  if (uncategorized?.size) result.push({ folderId: null, folderName: "ルート直下", tags: toList(uncategorized) });
+  return result;
+}
+
+/** ルートフォルダごとに、配下のページとタグだけで組んだ 3D グラフとタグ一覧を返す */
+export function tagGraphsByRootFolder(): RootFolderTagGraph[] {
+  const { rootOf } = buildRootFolderMap();
+  const groups = listTagsByRootFolder();
+  if (!groups.length) return [];
+
+  const pages = all<{ id: number; title: string; folder_id: number | null }>("SELECT id, title, folder_id FROM pages");
+  const taggings = all<{ page_id: number; tag_id: number }>("SELECT page_id, tag_id FROM taggings");
+  const wikiLinks = all<{ source_id: number; target_id: number }>(
+    "SELECT DISTINCT l.source_id, p.id AS target_id FROM page_links l JOIN pages p ON p.title_key = l.target_key WHERE p.id != l.source_id",
+  );
+
+  const pageRoot = new Map<number, number | null>(pages.map((p) => [p.id, rootOf(p.folder_id)]));
+  const pagesByRoot = new Map<number | null, { id: number; title: string }[]>();
+  for (const p of pages) {
+    const rootId = pageRoot.get(p.id) ?? null;
+    pagesByRoot.set(rootId, [...(pagesByRoot.get(rootId) ?? []), { id: p.id, title: p.title }]);
+  }
+
+  return groups.map((group) => {
+    const groupPages = pagesByRoot.get(group.folderId) ?? [];
+    const pageIds = new Set(groupPages.map((p) => p.id));
+    const folderQuery = `?folder=${group.folderId === null ? "root" : group.folderId}`;
+    return {
+      ...group,
+      graph: {
+        nodes: [
+          ...groupPages.map((p) => ({ id: `p${p.id}`, label: p.title, kind: "page" as const, href: `/pages/${p.id}` })),
+          ...group.tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: `${tagHref(t.name)}${folderQuery}` })),
+        ],
+        links: [
+          ...taggings.filter((t) => pageIds.has(t.page_id)).map((t): [string, string] => [`p${t.page_id}`, `t${t.tag_id}`]),
+          ...wikiLinks.filter((l) => pageIds.has(l.source_id) && pageIds.has(l.target_id)).map((l): [string, string] => [`p${l.source_id}`, `p${l.target_id}`]),
+        ],
+      },
+    };
+  });
+}
+
 /** タグのグラフ表示用: ページとタグを点、タグ付けとページ間の Wiki リンクを線にする */
-export function tagGraph(): { nodes: { id: string; label: string; kind: "page" | "tag"; href: string }[]; links: [string, string][] } {
+export function tagGraph(): TagGraphData {
   const pages = all<{ id: number; title: string }>("SELECT id, title FROM pages");
   const tags = listTagsWithCounts();
   const taggings = all<{ page_id: number; tag_id: number }>("SELECT page_id, tag_id FROM taggings");

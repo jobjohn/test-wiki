@@ -30,7 +30,7 @@ export function UserMenu({
         {sidebar ? (
           <Button
             variant="ghost"
-            className="h-auto w-full justify-start gap-2.5 px-2 py-1.5 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 max-md:min-h-11"
+            className="h-auto min-w-0 flex-1 justify-start gap-2.5 px-2 py-1.5 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 max-md:min-h-11"
           >
             <Avatar className="size-7 shrink-0" aria-hidden>
               <AvatarFallback className="text-xs">{Array.from(name)[0]?.toUpperCase()}</AvatarFallback>

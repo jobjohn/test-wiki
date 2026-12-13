@@ -527,27 +527,24 @@ export function Sidebar({
       {user !== undefined && (
         <SidebarFooter className="border-t border-sidebar-border">
           {user ? (
-            <>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith("/settings") || pathname.startsWith("/account") || pathname.startsWith("/users")}
-                    tooltip="設定"
-                    className="max-md:min-h-11"
-                  >
-                    <Link
-                      href={user.isAdmin ? "/settings" : "/account"}
-                      aria-current={pathname.startsWith("/settings") || pathname.startsWith("/account") || pathname.startsWith("/users") ? "page" : undefined}
-                    >
-                      <Settings aria-hidden />
-                      <span>設定</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-              <UserMenu sidebar name={user.name} email={user.email} roleName={user.roleName} />
-            </>
+            (() => {
+              const isSettings = pathname.startsWith("/settings") || pathname.startsWith("/account") || pathname.startsWith("/users");
+              return (
+                <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+                  <UserMenu sidebar name={user.name} email={user.email} roleName={user.roleName} />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant={isSettings ? "secondary" : "ghost"} size="icon" asChild className="size-8 shrink-0 max-md:size-11">
+                        <Link href={user.isAdmin ? "/settings" : "/account"} aria-label="設定" aria-current={isSettings ? "page" : undefined}>
+                          <Settings aria-hidden />
+                        </Link>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side={state === "collapsed" && !isMobile ? "right" : "top"}>設定</TooltipContent>
+                  </Tooltip>
+                </div>
+              );
+            })()
           ) : (
             <SidebarMenu>
               <SidebarMenuItem>

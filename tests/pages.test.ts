@@ -13,13 +13,16 @@ import {
   latestRevision,
   listRevisions,
   listTagNames,
+  listTagsByRootFolder,
   listTagsWithCounts,
   nextVersion,
+  pagesForTagInRootFolder,
   restoreDescription,
   restoreRevision,
   restoreScope,
   searchPages,
   tagGraph,
+  tagGraphsByRootFolder,
   tagList,
   updatePage,
   type PageInput,
@@ -303,5 +306,49 @@ describe("タグのグラフ", () => {
     expect(links).toContainEqual([`p${a}`, `p${b}`]);
     // 存在しないページと自分自身へのリンクは線にしない
     expect(links.filter(([s]) => s === `p${a}`)).toHaveLength(2);
+  });
+
+  it("ルートフォルダ単位でタグ一覧・グラフ・ページ絞り込みをまとめる（サブフォルダはルートフォルダへ集約）", () => {
+    const rootA = createFolder({ name: "ルートA", parentId: null, position: 1 });
+    const subA = createFolder({ name: "サブA", parentId: rootA, position: 0 });
+    const rootB = createFolder({ name: "ルートB", parentId: null, position: 2 });
+
+    const pA1 = createPage(input({ title: "A直下", folderId: rootA, body: "[[Aサブ]]", tags: "共通, A専用" }));
+    const pA2 = createPage(input({ title: "Aサブ", folderId: subA, body: "[[B直下]]", tags: "共通" }));
+    const pB1 = createPage(input({ title: "B直下", folderId: rootB, body: "", tags: "共通, B専用" }));
+    const pRoot = createPage(input({ title: "フォルダなし", folderId: null, body: "", tags: "直下タグ" }));
+
+    const grouped = listTagsByRootFolder();
+    const gA = grouped.find((g) => g.folderId === rootA);
+    const gB = grouped.find((g) => g.folderId === rootB);
+    const gRoot = grouped.find((g) => g.folderId === null);
+    expect(gA?.folderName).toBe("ルートA");
+    expect(gA?.tags.map((t) => [t.name, t.count])).toEqual([
+      ["A専用", 1],
+      ["共通", 2],
+    ]);
+    expect(gB?.tags.map((t) => [t.name, t.count])).toEqual([
+      ["B専用", 1],
+      ["共通", 1],
+    ]);
+    expect(gRoot?.folderName).toBe("ルート直下");
+    expect(gRoot?.tags.map((t) => [t.name, t.count])).toContainEqual(["直下タグ", 1]);
+
+    // グラフもルートフォルダ配下のページ・タグ・リンクだけに分離される
+    const graphs = tagGraphsByRootFolder();
+    const graphA = graphs.find((g) => g.folderId === rootA)!;
+    const nodeIdsA = graphA.graph.nodes.map((n) => n.id);
+    expect(nodeIdsA).toContain(`p${pA1}`);
+    expect(nodeIdsA).toContain(`p${pA2}`);
+    expect(nodeIdsA).not.toContain(`p${pB1}`);
+    expect(nodeIdsA).not.toContain(`p${pRoot}`);
+    expect(graphA.graph.links).toContainEqual([`p${pA1}`, `p${pA2}`]);
+    expect(graphA.graph.links).not.toContainEqual([`p${pA2}`, `p${pB1}`]);
+
+    // ルートフォルダ単位のタグ絞り込み
+    const sharedTag = findTagByName("共通")!;
+    expect(pagesForTagInRootFolder(sharedTag.id, rootA).map((p) => p.title)).toEqual(["Aサブ", "A直下"]);
+    expect(pagesForTagInRootFolder(sharedTag.id, rootB).map((p) => p.title)).toEqual(["B直下"]);
+    expect(pagesForTagInRootFolder(findTagByName("直下タグ")!.id, null).map((p) => p.title)).toEqual(["フォルダなし"]);
   });
 });
