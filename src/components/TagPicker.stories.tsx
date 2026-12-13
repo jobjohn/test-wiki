@@ -17,4 +17,5 @@ type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = {};
 export const Selected: Story = { args: { value: ["開発", "ツール"] } };
+export const Compact: Story = { args: { value: ["開発", "ツール"], compact: true } };
 export const NoSuggestions: Story = { args: { suggestions: [] } };

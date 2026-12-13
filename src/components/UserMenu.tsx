@@ -1,7 +1,6 @@
 "use client";
 
-import { LogOut, Settings, ShieldUser, User as UserIcon } from "lucide-react";
-import Link from "next/link";
+import { LogOut } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -18,13 +17,11 @@ export function UserMenu({
   name,
   email,
   roleName,
-  isAdmin,
   sidebar = false,
 }: {
   name: string;
   email: string;
   roleName: string;
-  isAdmin: boolean;
   sidebar?: boolean;
 }) {
   return (
@@ -59,29 +56,6 @@ export function UserMenu({
             {email}・{roleName}
           </span>
         </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/account">
-            <UserIcon aria-hidden />
-            アカウント
-          </Link>
-        </DropdownMenuItem>
-        {isAdmin && (
-          <>
-            <DropdownMenuItem asChild>
-              <Link href="/settings">
-                <Settings aria-hidden />
-                一般設定
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link href="/users">
-                <ShieldUser aria-hidden />
-                管理者設定
-              </Link>
-            </DropdownMenuItem>
-          </>
-        )}
         <DropdownMenuSeparator />
         <form action={logoutAction}>
           <DropdownMenuItem asChild>

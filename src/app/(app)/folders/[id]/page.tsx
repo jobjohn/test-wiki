@@ -37,48 +37,50 @@ export default async function FolderPage({ params }: Props) {
   return (
     <div className="grid gap-5">
       <header className="grid gap-2">
-        <div>
-          <FolderBreadcrumbs folder={folder} includeSelf={false} />
-          <PageTitle icon={FolderOpen}>{folder.name}</PageTitle>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <FolderBreadcrumbs folder={folder} includeSelf={false} className="mb-0" />
+          <p className="ml-auto">
+            {children.length} フォルダ・{pages.length} ページ
+          </p>
         </div>
-        <p className="text-sm text-muted-foreground">
-          {children.length} フォルダ・{pages.length} ページ
-        </p>
-        {editable && (
-          <div className="flex flex-wrap gap-2">
-            <Button asChild>
-              <Link href={`/pages/new?folder_id=${folder.id}`}>
-                <FilePlus aria-hidden />
-                ページを追加
-              </Link>
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href={`/folders/new?parent_id=${folder.id}`}>
-                <FolderPlus aria-hidden />
-                サブフォルダを作成
-              </Link>
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href={`/folders/${folder.id}/edit`}>
-                <FolderInput aria-hidden />
-                名前変更・移動
-              </Link>
-            </Button>
-            <ConfirmAction
-              action={deleteFolderAction.bind(null, folder.id)}
-              title="フォルダを削除しますか？"
-              description={`フォルダ「${folder.name}」を削除します。中のページやサブフォルダは削除されず、1 つ上の階層へ移動します。`}
-              confirmLabel="削除する"
-              destructive
-              trigger={
-                <Button variant="destructive">
-                  <Trash2 aria-hidden />
-                  削除
-                </Button>
-              }
-            />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PageTitle icon={FolderOpen}>{folder.name}</PageTitle>
+          {editable && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild>
+                <Link href={`/pages/new?folder_id=${folder.id}`}>
+                  <FilePlus aria-hidden />
+                  ページを追加
+                </Link>
+              </Button>
+              <Button variant="outline" asChild>
+                <Link href={`/folders/new?parent_id=${folder.id}`}>
+                  <FolderPlus aria-hidden />
+                  サブフォルダを作成
+                </Link>
+              </Button>
+              <Button variant="outline" asChild>
+                <Link href={`/folders/${folder.id}/edit`}>
+                  <FolderInput aria-hidden />
+                  名前変更・移動
+                </Link>
+              </Button>
+              <ConfirmAction
+                action={deleteFolderAction.bind(null, folder.id)}
+                title="フォルダを削除しますか？"
+                description={`フォルダ「${folder.name}」を削除します。中のページやサブフォルダは削除されず、1 つ上の階層へ移動します。`}
+                confirmLabel="削除する"
+                destructive
+                trigger={
+                  <Button variant="destructive">
+                    <Trash2 aria-hidden />
+                    削除
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </div>
       </header>
       <Separator />
 

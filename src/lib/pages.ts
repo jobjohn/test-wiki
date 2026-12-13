@@ -1,7 +1,7 @@
 import { all, get, getDb, run, transaction } from "./db";
 import { NotFoundError, StaleError, ValidationError } from "./errors";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
-import { frontMatterTags, setFrontMatterTags } from "./front-matter";
+import { frontMatterTags, hasLegacyFrontMatterTags, setFrontMatterTags, tagHref } from "./front-matter";
 import { writePageLinks } from "./page-links";
 import { renameWikiLinks } from "./wikilinks";
 
@@ -173,7 +173,7 @@ export function tagGraph(): { nodes: { id: string; label: string; kind: "page" |
   return {
     nodes: [
       ...pages.map((p) => ({ id: `p${p.id}`, label: p.title, kind: "page" as const, href: `/pages/${p.id}` })),
-      ...tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: `/tags/${encodeURIComponent(t.name)}` })),
+      ...tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: tagHref(t.name) })),
     ],
     links: [
       ...taggings.map((t): [string, string] => [`p${t.page_id}`, `t${t.tag_id}`]),
@@ -286,7 +286,9 @@ function bodyWithTags(data: PageInput, currentBody?: string): { body: string; ta
     const reference = own ?? (currentBody === undefined ? null : frontMatterTags(currentBody)) ?? [];
     const next = parseTagList(data.tags);
     const tags = sameSet(next, reference) ? reference : next;
-    if (!own || !sameSet(tags, own) || tags.some((t, i) => t !== own[i])) body = setFrontMatterTags(body, tags);
+    if (!own || !sameSet(tags, own) || tags.some((t, i) => t !== own[i]) || hasLegacyFrontMatterTags(body)) {
+      body = setFrontMatterTags(body, tags);
+    }
   }
   return { body, tags: frontMatterTags(body) ?? [] };
 }

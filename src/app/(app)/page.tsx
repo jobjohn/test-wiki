@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAccess } from "@/lib/access";
+import { tagHref } from "@/lib/front-matter";
 import { homePageTitle } from "@/lib/env";
 import { listChildFolders } from "@/lib/folders";
 import { countPages, findPageByTitle, listRecentPages, listTagsWithCounts } from "@/lib/pages";
@@ -147,7 +148,7 @@ export default async function HomePage() {
                 <div className="flex flex-wrap gap-1.5">
                   {tags.map((tag) => (
                     <Badge key={tag.id} variant="highlight" asChild>
-                      <Link href={`/tags/${encodeURIComponent(tag.name)}`}>
+                      <Link href={tagHref(tag.name)}>
                         <Tag aria-hidden />
                         {tag.name} {tag.count}
                       </Link>

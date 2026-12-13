@@ -117,9 +117,9 @@ const frontMatter: MarkdownConfig = {
       name: "FrontMatter",
       before: "HorizontalRule",
       parse(cx, line) {
-        if (cx.lineStart !== 0 || line.text !== "---") return false;
+        if (cx.lineStart !== 0 || !/^---[ \t]*$/.test(line.text)) return false;
         while (cx.nextLine()) {
-          if (line.text === "---") {
+          if (/^(?:---|\.\.\.)[ \t]*$/.test(line.text)) {
             cx.nextLine();
             cx.addElement(cx.elt("FrontMatter", 0, cx.prevLineEnd()));
             return true;

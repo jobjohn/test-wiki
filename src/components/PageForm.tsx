@@ -3,8 +3,7 @@
 import { Info, Paperclip, Save, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { savePageAction } from "@/actions/pages";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,17 +26,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PAGE_POSITION_PLACEHOLDER, type FormState } from "@/lib/form";
-import { clearPageDraft, isPageDirty, readPageDraftOffer, writePageDraft, type PageDraftBaseline } from "@/lib/page-draft";
-import { frontMatterTags, setFrontMatterTags, splitFrontMatter, stripFrontMatter } from "@/lib/front-matter";
+import { isPageDirty, type PageDraftBaseline } from "@/lib/page-draft";
+import { frontMatterTags, joinFrontMatter, setFrontMatterTags, splitFrontMatter, stripFrontMatter } from "@/lib/front-matter";
 import { uploadFile } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
 import { FormErrors } from "./FormErrors";
 import { MarkdownEditor, type MarkdownEditorHandle } from "./MarkdownEditor";
 import { TagPicker } from "./TagPicker";
-
-function subscribePageDraft() {
-  return () => {};
-}
 
 export interface PageFormValues {
   title: string;
@@ -87,7 +82,7 @@ export function PageForm({
   const [body, setBody] = useState(initial.body);
   const [folderId, setFolderId] = useState(initial.folderId);
   const [position, setPosition] = useState(initial.position);
-  // タグは本文先頭の front matter（tags: a b c）が正。エディタ本文には生の YAML を出さず、上のタグ欄で扱う
+  // タグは本文先頭の front matter（Obsidian 互換 YAML）が正。エディタ本文には生の YAML を出さず、上のタグ欄で扱う
   const tagNames = frontMatterTags(body) ?? [];
   const tags = tagNames.join(", ");
   const editorBody = stripFrontMatter(body);
@@ -95,7 +90,7 @@ export function PageForm({
     setBody((prev) => {
       if (splitFrontMatter(nextContent).yaml !== null) return nextContent;
       const { yaml } = splitFrontMatter(prev);
-      return yaml !== null ? `---\n${yaml}\n---\n${nextContent}` : nextContent;
+      return joinFrontMatter(yaml, nextContent);
     });
   };
   const [summary, setSummary] = useState("");
@@ -108,8 +103,6 @@ export function PageForm({
   const allowLeaveRef = useRef(false);
   const [lockVersion, setLockVersion] = useState(initial.lockVersion);
   const [conflictDismissed, setConflictDismissed] = useState(false);
-  const [hiddenDraftKey, setHiddenDraftKey] = useState<string | null>(null);
-  const skipDraftSave = useRef(false);
   const [state, action, pending] = useActionState(async (prev: FormState, data: FormData) => {
     const submitted: PageDraftBaseline & { summary: string } = {
       title: String(data.get("title") ?? ""),
@@ -119,49 +112,22 @@ export function PageForm({
       tags: String(data.get("tags") ?? ""),
       summary: String(data.get("summary") ?? ""),
     };
-    // 保存に成功したら下書きを消す。失敗したときは、このあとまた書き戻す
-    skipDraftSave.current = true;
-    try {
-      const result = await savePageAction(prev, data);
-      if (result.errors?.length || result.conflict) {
-        skipDraftSave.current = false;
-      } else {
-        try {
-          clearPageDraft(localStorage, currentPageId);
-          if (result.saved) clearPageDraft(localStorage, result.saved.id);
-        } catch {
-          // 消せなくても保存自体は完了している
-        }
-        if (result.saved) {
-          setCurrentPageId(result.saved.id);
-          setLockVersion(result.saved.lockVersion);
-          setBaseline({
-            title: submitted.title,
-            body: submitted.body,
-            folderId: submitted.folderId,
-            position: submitted.position,
-            tags: submitted.tags,
-          });
-          setSummary((prevSummary) => (prevSummary === submitted.summary ? "" : prevSummary));
-          setHiddenDraftKey(String(result.saved.id));
-          skipDraftSave.current = false;
-          if (result.notice) toast.success(result.notice);
-          onExit?.();
-        }
-      }
-      return result;
-    } catch (error) {
-      if (isRedirectError(error)) {
-        try {
-          clearPageDraft(localStorage, currentPageId);
-        } catch {
-          // 遷移自体はそのまま進める
-        }
-      } else {
-        skipDraftSave.current = false;
-      }
-      throw error;
+    const result = await savePageAction(prev, data);
+    if (!result.errors?.length && !result.conflict && result.saved) {
+      setCurrentPageId(result.saved.id);
+      setLockVersion(result.saved.lockVersion);
+      setBaseline({
+        title: submitted.title,
+        body: submitted.body,
+        folderId: submitted.folderId,
+        position: submitted.position,
+        tags: submitted.tags,
+      });
+      setSummary((prevSummary) => (prevSummary === submitted.summary ? "" : prevSummary));
+      if (result.notice) toast.success(result.notice);
+      onExit?.();
     }
+    return result;
   }, {});
 
   const [dragOver, setDragOver] = useState(false);
@@ -186,66 +152,6 @@ export function PageForm({
     setSeenConflict(state.conflict);
     setConflictDismissed(false);
   }
-
-  // 戻ったときに復元できるよう、保存済みの下書きを描画中に読む（サーバー描画では null）
-  const storedDraft = useSyncExternalStore(
-    subscribePageDraft,
-    () => readPageDraftOffer(localStorage, currentPageId, baseline),
-    () => null,
-  );
-  const draftKey = currentPageId === null ? "new" : String(currentPageId);
-  const draftOffer = hiddenDraftKey === draftKey ? null : storedDraft;
-
-  useEffect(() => {
-    if (!dirty || skipDraftSave.current) return;
-    const save = () => {
-      if (skipDraftSave.current) return;
-      try {
-        writePageDraft(localStorage, currentPageId, {
-          title,
-          body,
-          folderId,
-          position,
-          tags,
-          summary,
-          savedAt: new Date().toISOString(),
-        });
-      } catch {
-        // 容量不足やプライベートモードでも、編集自体は続ける
-      }
-    };
-    const timer = window.setTimeout(save, 300);
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") save();
-    };
-    window.addEventListener("pagehide", save);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pagehide", save);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [dirty, title, body, folderId, position, tags, summary, currentPageId]);
-
-  const restoreDraft = () => {
-    if (!draftOffer) return;
-    setTitle(draftOffer.title);
-    // タグを front matter に置く前の下書きは、タグを本文へ書き戻す
-    setBody(frontMatterTags(draftOffer.body) === null && draftOffer.tags ? setFrontMatterTags(draftOffer.body, [draftOffer.tags]) : draftOffer.body);
-    setFolderId(draftOffer.folderId);
-    setPosition(draftOffer.position);
-    setSummary(draftOffer.summary);
-    setHiddenDraftKey(draftKey);
-  };
-
-  const discardDraft = () => {
-    try {
-      clearPageDraft(localStorage, currentPageId);
-    } catch {
-      // 消せなくても、案内は閉じる
-    }
-    setHiddenDraftKey(draftKey);
-  };
 
   // 未保存の変更がある状態での離脱（タブを閉じる・別ページへの移動）に確認を出す
   useEffect(() => {
@@ -282,22 +188,6 @@ export function PageForm({
   const confirmLeave = () => {
     if (!pendingExit) return;
     const target = pendingExit;
-    // 離脱直前の入力も下書きへ残しておく（デバウンス前でも失われない）
-    if (dirty && !skipDraftSave.current) {
-      try {
-        writePageDraft(localStorage, currentPageId, {
-          title,
-          body,
-          folderId,
-          position,
-          tags,
-          summary,
-          savedAt: new Date().toISOString(),
-        });
-      } catch {
-        // 保存できなくても移動自体は続ける
-      }
-    }
     setPendingExit(null);
     if (target.kind === "exit") {
       onExit?.();
@@ -381,7 +271,7 @@ export function PageForm({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label="書き方のヒント"
               className="shrink-0 text-muted-foreground max-md:size-11"
               onClick={() => setHintOpen((o) => !o)}
@@ -397,7 +287,7 @@ export function PageForm({
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <Button variant="outline" size="sm" asChild className="shrink-0 max-md:size-11 max-md:px-0">
+      <Button variant="outline" asChild className="shrink-0 max-md:size-11 max-md:px-0">
         <label className="cursor-pointer" title="ファイル添付">
           <Paperclip aria-hidden />
           <span className="max-md:sr-only">ファイル添付</span>
@@ -417,7 +307,6 @@ export function PageForm({
         dirty || pending ? (
           <Button
             type="button"
-            size="sm"
             className="shrink-0 max-md:size-11 max-md:px-0"
             disabled={pending}
             aria-busy={pending}
@@ -427,7 +316,7 @@ export function PageForm({
             <span className="max-md:sr-only">{pending ? "保存中..." : "保存"}</span>
           </Button>
         ) : (
-          <Button type="button" variant="outline" size="sm" className="shrink-0 max-md:size-11 max-md:px-0" onClick={requestExit}>
+          <Button type="button" variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" onClick={requestExit}>
             <X className="md:hidden" aria-hidden />
             <span className="max-md:sr-only">閲覧に戻る</span>
           </Button>
@@ -436,7 +325,6 @@ export function PageForm({
         <>
           <Button
             type="button"
-            size="sm"
             className="shrink-0 max-md:size-11 max-md:px-0"
             disabled={pending}
             aria-busy={pending}
@@ -445,7 +333,7 @@ export function PageForm({
             {pending ? <Spinner aria-hidden /> : <Save aria-hidden />}
             <span className="max-md:sr-only">{pending ? "保存中..." : "保存"}</span>
           </Button>
-          <Button variant="outline" size="sm" className="shrink-0 max-md:size-11 max-md:px-0" asChild>
+          <Button variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" asChild>
             <Link href={currentPageId !== null ? `/pages/${currentPageId}` : cancelHref}>
               <X className="md:hidden" aria-hidden />
               <span className="max-md:sr-only">キャンセル</span>
@@ -486,31 +374,6 @@ export function PageForm({
         }
       }}
     >
-      {draftOffer && (
-        <div
-          data-testid="draft-notice"
-          className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 max-w-[calc(100vw-2rem)] animate-in fade-in-0 slide-in-from-bottom-2 duration-200 md:right-6 md:bottom-6 print:hidden"
-        >
-          <Alert className="w-auto gap-1.5 border-destructive/70 bg-card/95 px-3 py-2 shadow-md backdrop-blur-sm">
-            <AlertTitle className="flex items-center gap-1.5 text-xs font-medium">
-              <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />
-              未保存の下書きがあります
-            </AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
-              <span>この端末に残っている編集内容を戻せます。</span>
-              <span className="flex items-center gap-1.5">
-                <Button type="button" size="xs" onClick={restoreDraft}>
-                  下書きを復元
-                </Button>
-                <Button type="button" size="xs" variant="outline" onClick={discardDraft}>
-                  破棄
-                </Button>
-              </span>
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
-
       {currentPageId !== null && <input type="hidden" name="id" value={currentPageId} />}
       <input type="hidden" name="lockVersion" value={lockVersion} />
       {/* フォルダはここでは選ばない（新規作成時は作成ボタンのフォルダ、移動はサイドバーのドラッグ＆ドロップ） */}
@@ -518,9 +381,14 @@ export function PageForm({
 
       {inline && <h1 className="sr-only">{title || "ページを編集"}</h1>}
       <header data-testid="editor-header" className="mb-4 grid shrink-0 gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        {(breadcrumbs || meta) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <div>{breadcrumbs}</div>
+            {meta && <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">{meta}</div>}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-[12rem] flex-1">
-            {breadcrumbs}
             <Input
               id="title"
               name="title"
@@ -536,7 +404,6 @@ export function PageForm({
           </div>
           {actionButtons}
         </div>
-        {meta}
         <div className="pt-0.5">
           <FieldLabel htmlFor="tags" className="sr-only">
             タグ
@@ -646,8 +513,8 @@ export function PageForm({
             <AlertDialogTitle>保存していない変更があります</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingExit?.kind === "exit"
-                ? "このまま閲覧モードに戻りますか？編集中の内容はこの端末に下書きとして残ります。"
-                : "このままページを離れますか？編集中の内容はこの端末に下書きとして残ります。"}
+                ? "このまま閲覧モードに戻りますか？保存していない変更は破棄されます。"
+                : "このままページを離れますか？保存していない変更は破棄されます。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -71,7 +71,7 @@ export function PageDetail({
           tagSuggestions={tagSuggestions}
           cancelHref={`/pages/${pageId}`}
           breadcrumbs={breadcrumbs}
-          meta={<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">{metaItems}</div>}
+          meta={metaItems}
           toc={tocNode}
           afterBody={backlinksNode}
           onExit={() => setEditing(false)}
@@ -83,26 +83,28 @@ export function PageDetail({
   return (
     <article className="page">
       <header className="mb-4 grid gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {breadcrumbs}
+        {(breadcrumbs || metaItems) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <div>{breadcrumbs}</div>
+            {metaItems && <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">{metaItems}</div>}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
             <PageTitle>{title}</PageTitle>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            <LikeButton pageId={pageId} initial={likes} canLike={canLike} />
             {editable && (
-              <Button type="button" variant="outline" onClick={() => setEditing(true)} className="hidden sm:inline-flex">
+              <Button type="button" variant="outline" onClick={() => setEditing(true)} className="max-md:size-11 max-md:px-0">
                 <Pencil aria-hidden />
-                編集
+                <span className="max-md:sr-only">編集</span>
               </Button>
             )}
-            <LikeButton pageId={pageId} initial={likes} canLike={canLike} />
-            <PageActions pageId={pageId} title={title} editable={editable} onEdit={editable ? () => setEditing(true) : undefined} />
+            <PageActions pageId={pageId} title={title} editable={editable} />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          {metaItems}
-          {tagsNode}
-        </div>
+        {tagsNode && <div className="flex flex-wrap items-center">{tagsNode}</div>}
       </header>
 
       <div className={tocNode ? "md:grid md:grid-cols-[minmax(0,1fr)_15rem] md:gap-8" : undefined}>

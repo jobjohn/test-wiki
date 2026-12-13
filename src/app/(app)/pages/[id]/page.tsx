@@ -40,6 +40,7 @@ export default async function PageView({ params }: Props) {
   const editable = canEdit(user);
   const html = page.body.trim() ? renderMarkdown(page.body) : "";
   const toc = extractToc(html);
+  const tags = tagsForPage(page.id);
 
   const metaItems = (
     <>
@@ -95,9 +96,9 @@ export default async function PageView({ params }: Props) {
       editable={editable}
       likes={pageLikes(page.id, user?.id ?? null)}
       canLike={user !== null}
-      breadcrumbs={folder ? <FolderBreadcrumbs folder={folder} /> : undefined}
+      breadcrumbs={folder ? <FolderBreadcrumbs folder={folder} className="mb-0" /> : undefined}
       metaItems={metaItems}
-      tagsNode={<Tags tags={tagsForPage(page.id)} />}
+      tagsNode={tags.length > 0 ? <Tags tags={tags} /> : undefined}
       tocNode={toc.length >= 3 ? <Toc items={toc} /> : undefined}
       backlinksNode={backlinksNode}
     />

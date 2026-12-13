@@ -204,6 +204,35 @@ describe("マイグレーション", () => {
       at("index_sessions_on_expires_at"),
       at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([6, 5, 4, 3, 2].map((n) => MIGRATIONS.length - n));
+    expect(order).toEqual([7, 6, 5, 4, 3].map((n) => MIGRATIONS.length - n));
+  });
+
+  it("obsidian-tags-front-matter 移行で旧形式（tags: a b）を Obsidian YAML リストへ変換し、既存 Obsidian 形式は保つ", () => {
+    const db = new DatabaseSync(":memory:");
+    const index = MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter"));
+    expect(index).toBe(MIGRATIONS.length - 1);
+    for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
+    const ts = "2026-04-15T00:00:00.000Z";
+    db.prepare("INSERT INTO pages (title, title_key, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+      "旧形式",
+      "旧形式",
+      "---\ntitle: old\ntags: 女 1課\n---\n本文",
+      ts,
+      ts,
+    );
+    const obsidianBody = '---\ntitle: "つけ麺"\ntags:\n  - "recipe"\n---\n本文';
+    db.prepare("INSERT INTO pages (title, title_key, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+      "Obsidian",
+      "obsidian",
+      obsidianBody,
+      ts,
+      ts,
+    );
+    db.exec(MIGRATIONS[index]);
+    MIGRATION_BACKFILLS[index]?.(db);
+    const legacy = db.prepare("SELECT body FROM pages WHERE title = ?").get("旧形式") as { body: string };
+    const obsidian = db.prepare("SELECT body FROM pages WHERE title = ?").get("Obsidian") as { body: string };
+    expect(legacy.body).toBe("---\ntitle: old\ntags:\n  - 女\n  - 1課\n---\n本文");
+    expect(obsidian.body).toBe(obsidianBody);
   });
 });

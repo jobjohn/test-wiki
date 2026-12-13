@@ -24,7 +24,7 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
         initial={{ title, body: "", folderId, position: "", tags: "", lockVersion: 0 }}
         tagSuggestions={listTagNames()}
         cancelHref={folderId ? `/folders/${folderId}` : "/"}
-        breadcrumbs={folder ? <FolderBreadcrumbs folder={folder} /> : undefined}
+        breadcrumbs={folder ? <FolderBreadcrumbs folder={folder} className="mb-0" /> : undefined}
       />
     </article>
   );

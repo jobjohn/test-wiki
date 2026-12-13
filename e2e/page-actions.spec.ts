@@ -41,8 +41,13 @@ test.describe("記事の操作メニュー", () => {
     await expect(body).toBeInViewport();
 
     await expect(page.getByRole("link", { name: "履歴" })).toHaveCount(0);
+    // 編集ボタンはいいね!の右に直接表示され、「…」メニューには入れない
+    const likeBox = (await page.getByRole("button", { name: /^いいね!/ }).boundingBox())!;
+    const editBox = (await page.getByRole("button", { name: "編集", exact: true }).boundingBox())!;
+    expect(editBox.x).toBeGreaterThan(likeBox.x);
+
     await page.getByRole("button", { name: "ページの操作" }).click();
-    await expect(page.getByRole("menuitem", { name: "編集" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "編集" })).toHaveCount(0);
     await expect(page.getByRole("menuitem", { name: "履歴" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Markdown" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "ゴミ箱に移動" })).toBeVisible();

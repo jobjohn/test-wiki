@@ -71,7 +71,7 @@ test.describe.serial("スモークテスト", () => {
     // タグは本文先頭の front matter（tags: ...）に入る
     await page.locator("#tags").fill("e2e");
     await page.locator("#tags").press("Enter");
-    await expect(page.locator('input[type="hidden"][name="body"]')).toHaveValue(`---\ntags: e2e\n---\nこれは ${KEYWORD} を含む本文です。`);
+    await expect(page.locator('input[type="hidden"][name="body"]')).toHaveValue(`---\ntags:\n  - e2e\n---\nこれは ${KEYWORD} を含む本文です。`);
     await saveAndOpenPage(page);
 
     await expect(page).toHaveURL(/\/pages\/\d+$/);
@@ -162,6 +162,32 @@ test.describe.serial("スモークテスト", () => {
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     await page.goto(`/pages/${pageId}/revisions`);
     await expect(page.getByRole("link", { name: /^v\d+\.\d+\.\d+$/ })).toHaveCount(2);
+  });
+
+  test("設定ボタンから一般・管理者・アカウントをタブで切り替えられ、MCP は汎用手順とトークン発行が分かれている", async () => {
+    await page.goto("/");
+    await page.locator('[data-sidebar="footer"]').getByRole("link", { name: "設定", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    const tabNav = page.getByRole("navigation", { name: "設定の切り替え" });
+    await expect(tabNav.getByRole("link", { name: "一般" })).toHaveAttribute("aria-current", "page");
+    await expect(tabNav.getByRole("link", { name: "管理者" })).toBeVisible();
+    await expect(tabNav.getByRole("link", { name: "アカウント" })).toBeVisible();
+
+    await tabNav.getByRole("link", { name: "管理者" }).click();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(page.getByRole("heading", { level: 2, name: "ユーザー管理" })).toBeVisible();
+
+    await tabNav.getByRole("link", { name: "アカウント" }).click();
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(page.getByText("アクセストークン発行・管理")).toBeVisible();
+    await expect(page.getByText("MCP の設定方法")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Streamable HTTP" })).toBeVisible();
+    await expect(page.getByText("AI にセットアップさせるプロンプト")).toBeVisible();
+    await expect(page.getByRole("button", { name: "プロンプトをコピー" })).toBeVisible();
+    await page.getByRole("tab", { name: "stdio（HTTP ブリッジ）" }).click();
+    await expect(page.getByRole("tabpanel")).toContainText("mcp-remote");
+    await expect(page.getByRole("tabpanel")).toContainText("--allow-http");
+    await expect(page.getByRole("main")).not.toContainText("claude mcp add");
   });
 
   test("CSP の違反がない", async () => {

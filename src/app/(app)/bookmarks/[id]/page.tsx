@@ -34,10 +34,42 @@ export default async function BookmarkView({ params }: Props) {
 
   return (
     <article className="grid gap-5">
-      <header className="grid gap-3">
-        <div>
-          <SimpleBreadcrumb items={[{ href: "/bookmarks", label: "リンク集" }]} />
+      <header className="grid gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <SimpleBreadcrumb items={[{ href: "/bookmarks", label: "リンク集" }]} className="mb-0" />
+          <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="size-3.5" aria-hidden /> 最終更新 {formatDateTime(bookmark.updatedAt)}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <User className="size-3.5" aria-hidden /> {bookmark.updatedByName ?? deletedUser}
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <PageTitle>{bookmark.title}</PageTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild>
+              <a href={bookmark.url} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden />
+                {displayDomain(bookmark.url)} を開く
+              </a>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={`/bookmarks/${bookmark.id}/revisions`}>
+                <History aria-hidden />
+                変更履歴
+              </Link>
+            </Button>
+            {canEdit(user) && (
+              <BookmarkActions
+                bookmark={{ ...bookmark, tags: bookmark.tags.map((t) => t.name) }}
+                tagSuggestions={listTagNames()}
+                returnTo={`/bookmarks/${bookmark.id}`}
+                showDetail={false}
+              />
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Favicon src={bookmark.faviconUrl} />
@@ -59,28 +91,6 @@ export default async function BookmarkView({ params }: Props) {
             ))}
           </div>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <a href={bookmark.url} target="_blank" rel="noopener noreferrer">
-              <ExternalLink aria-hidden />
-              {displayDomain(bookmark.url)} を開く
-            </a>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href={`/bookmarks/${bookmark.id}/revisions`}>
-              <History aria-hidden />
-              変更履歴
-            </Link>
-          </Button>
-          {canEdit(user) && (
-            <BookmarkActions
-              bookmark={{ ...bookmark, tags: bookmark.tags.map((t) => t.name) }}
-              tagSuggestions={listTagNames()}
-              returnTo={`/bookmarks/${bookmark.id}`}
-              showDetail={false}
-            />
-          )}
-        </div>
       </header>
 
       <Card>

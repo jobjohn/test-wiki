@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { frontMatterTags, setFrontMatterTags } from "./front-matter";
+import { frontMatterTags, hasLegacyFrontMatterTags, setFrontMatterTags } from "./front-matter";
 import { rebuildPageLinks } from "./page-links";
 import { backfillUploadAccessKeys } from "./upload-keys";
 
@@ -291,6 +291,10 @@ export const MIGRATIONS: string[] = [
   `
   SELECT 'tags-front-matter';
   `,
+  // 旧形式の front matter（tags: a b c や tag:）を Obsidian 互換の YAML リスト形式へ変換する。中身は migrateObsidianTagFrontMatter
+  `
+  SELECT 'obsidian-tags-front-matter';
+  `,
 ];
 
 /** タグのあるページの本文に、front matter の tags を書き足す（本文だけでタグまで完結させる） */
@@ -309,9 +313,21 @@ function backfillTagFrontMatter(db: DatabaseSync) {
   }
 }
 
+/** 旧形式（tags: a b や tag:）で書かれた front matter を Obsidian 互換の YAML リスト形式にそろえる */
+function migrateObsidianTagFrontMatter(db: DatabaseSync) {
+  const rows = db.prepare("SELECT id, body FROM pages").all() as { id: number; body: string }[];
+  const update = db.prepare("UPDATE pages SET body = ? WHERE id = ?");
+  for (const row of rows) {
+    if (!hasLegacyFrontMatterTags(row.body)) continue;
+    const tags = frontMatterTags(row.body);
+    if (tags !== null) update.run(setFrontMatterTags(row.body, tags), row.id);
+  }
+}
+
 /** SQL だけでは書けない移行処理。キーは MIGRATIONS の添字で、その SQL の直後（初期データ投入の後）に実行する */
 export const MIGRATION_BACKFILLS: Record<number, (db: DatabaseSync) => void> = {
   [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_links"))]: rebuildPageLinks,
   [MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN access_key"))]: backfillUploadAccessKeys,
   [MIGRATIONS.findIndex((sql) => sql.includes("tags-front-matter"))]: backfillTagFrontMatter,
+  [MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter"))]: migrateObsidianTagFrontMatter,
 };

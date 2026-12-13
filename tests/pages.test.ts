@@ -146,7 +146,7 @@ describe("ページと履歴", () => {
     updatePage(id, input({ title: "タグ復元", body: "v2", tags: "新しいタグ" }), getPage(id)!.lockVersion);
     expect(restoreScope(getRevision(id, 1)!)).toBe("full");
     restoreRevision(id, 1, null);
-    expect(getPage(id)).toMatchObject({ body: "---\ntags: 古いタグ\n---\nv1", folderId: folder });
+    expect(getPage(id)).toMatchObject({ body: "---\ntags:\n  - 古いタグ\n---\nv1", folderId: folder });
     expect(tagList(id)).toBe("古いタグ");
     expect(latestRevision(id)).toMatchObject({ number: 3, tags: "古いタグ", folderId: folder });
   });
@@ -158,7 +158,7 @@ describe("ページと履歴", () => {
     getDb().prepare("DELETE FROM folders WHERE id = ?").run(folder);
     expect(restoreScope(getRevision(id, 1)!)).toBe("folderMissing");
     restoreRevision(id, 1, null);
-    expect(getPage(id)).toMatchObject({ body: "---\ntags: t1\n---\nv1", folderId: null });
+    expect(getPage(id)).toMatchObject({ body: "---\ntags:\n  - t1\n---\nv1", folderId: null });
     expect(tagList(id)).toBe("t1");
   });
 
@@ -173,7 +173,7 @@ describe("ページと履歴", () => {
     expect(restoreDescription("titleAndBody")).toMatch(/タイトルと本文だけ/);
     restoreRevision(id, 1, null);
     // タグは今のまま（本文の front matter も今のタグに合わせる）
-    expect(getPage(id)).toMatchObject({ title: "古い版", body: "---\ntags: 今のタグ\n---\nv1", folderId: folder });
+    expect(getPage(id)).toMatchObject({ title: "古い版", body: "---\ntags:\n  - 今のタグ\n---\nv1", folderId: folder });
     expect(tagList(id)).toBe("今のタグ");
   });
 
@@ -190,7 +190,7 @@ describe("ページと履歴", () => {
 describe("タグ", () => {
   it("カンマ・読点・空白区切りで、大文字小文字を区別せず再利用する", () => {
     const id = createPage(input({ title: "タグ付き", tags: "Ruby, rails　手順書、ruby a/b" }));
-    expect(tagList(id).split(", ").sort()).toEqual(["Ruby", "ab", "rails", "手順書"].sort());
+    expect(tagList(id).split(", ").sort()).toEqual(["Ruby", "a/b", "rails", "手順書"].sort());
     const other = createPage(input({ title: "別のページ", tags: "RUBY" }));
     expect(findTagByName("ruby")?.name).toBe("Ruby");
     expect(tagList(other)).toBe("Ruby");
@@ -253,7 +253,7 @@ describe("改名とリンクの書き換え", () => {
 
     const result = updatePage(target, input({ title: "改名後", userId }), getPage(target)!.lockVersion);
     expect(result).toEqual({ relinkedPages: 1 });
-    expect(getPage(source)!.body).toBe("---\ntags: 残るタグ\n---\n[[改名後]] と [[改名後|別名]]");
+    expect(getPage(source)!.body).toBe("---\ntags:\n  - 残るタグ\n---\n[[改名後]] と [[改名後|別名]]");
     expect(getPage(source)!.lockVersion).toBe(sourceLock + 1);
     expect(tagList(source)).toBe("残るタグ");
     expect(latestRevision(source)).toMatchObject({ number: 2, userName: "改名 花子", summary: "「改名前」→「改名後」の改名に合わせてリンクを更新" });

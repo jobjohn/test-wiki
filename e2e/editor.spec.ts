@@ -61,14 +61,25 @@ test.describe("本文の見たまま編集", () => {
       await page.locator("#tags").press("Enter");
     }
     const hidden = page.locator('input[type="hidden"][name="body"]');
-    await expect(hidden).toHaveValue("---\ntags: hoge fuga piyo\n---\n本文");
+    await expect(hidden).toHaveValue("---\ntags:\n  - hoge\n  - fuga\n  - piyo\n---\n本文");
     // エディタ欄には生の front matter（--- / tags:）を出さず、本文だけを表示する
     await expect(page.locator("#body")).toHaveText("本文");
     await expect(page.locator(".cm-lp-frontmatter")).toHaveCount(0);
 
     await page.getByRole("button", { name: "タグ「fuga」を外す" }).click();
-    await expect(hidden).toHaveValue("---\ntags: hoge piyo\n---\n本文");
+    await expect(hidden).toHaveValue("---\ntags:\n  - hoge\n  - piyo\n---\n本文");
     await expect(page.locator("#body")).toHaveText("本文");
+
+    // 候補の一覧ボタンはなく、タグ入力欄をクリックすると候補と検索窓が自動で出る
+    await expect(page.getByRole("button", { name: "タグを選択" })).toHaveCount(0);
+    await page.locator("#tags").click();
+    const searchBox = page.getByRole("textbox", { name: "タグ候補を検索" });
+    await expect(searchBox).toBeVisible();
+    await searchBox.fill("pi");
+    await expect(page.getByRole("option", { name: "piyo" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "hoge" })).toHaveCount(0);
+    await page.getByRole("option", { name: "piyo" }).click();
+    await expect(hidden).toHaveValue("---\ntags:\n  - hoge\n---\n本文");
   });
 
   test("リストの行で Tab を押すとネストし、Shift+Tab で戻る", async () => {
@@ -86,15 +97,13 @@ test.describe("本文の見たまま編集", () => {
     await expect(page.locator("#body")).toBeFocused();
   });
 
-  test("タイトル・ファイル添付・ヒントが画面最上部のヘッダ領域にまとまっている", async () => {
+  test("タイトル・ファイル添付・ヒントが画面上部のヘッダ領域にまとまっている", async () => {
     await page.goto("/pages/new");
     await expect(page.locator("#title")).toHaveAttribute("placeholder", "新しいページ");
 
-    // タイトル・ファイル添付・ヒントが画面最上部のヘッダ領域にまとまっている
-    const headerBox = (await page.getByTestId("editor-header").boundingBox())!;
+    // タイトル・ファイル添付・ヒントが本文より上のヘッダ領域にまとまっている
     const attachBox = (await page.getByText("ファイル添付").boundingBox())!;
     const bodyBox = (await page.locator("#body").boundingBox())!;
-    expect(headerBox.y).toBeLessThanOrEqual(2);
     expect(attachBox.y + attachBox.height).toBeLessThanOrEqual(bodyBox.y);
     await expect(page.getByRole("button", { name: "プレビュー" })).toHaveCount(0);
 

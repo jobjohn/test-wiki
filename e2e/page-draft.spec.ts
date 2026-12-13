@@ -25,59 +25,8 @@ async function login(page: Page) {
   }
 }
 
-test.describe("編集のローカル下書き", () => {
-  test("離脱して戻ると下書きを復元でき、保存すると消える", async ({ page }) => {
-    await login(page);
-    await page.goto("/pages/new");
-    await page.locator("#title").fill("下書きのページ");
-    await page.locator("#body").fill("下書きの本文");
-    await page.getByRole("button", { name: "保存" }).click();
-    await page.locator("#summary").fill("下書きの要約");
-    await page.keyboard.press("Escape");
-    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-
-    const stored = await page.evaluate(() => localStorage.getItem("test-wiki:page-draft:new"));
-    expect(stored).toContain("下書きの本文");
-    expect(stored).toContain("下書きの要約");
-
-    await page.goto("/");
-    await page.goto("/pages/new");
-    const notice = page.getByTestId("draft-notice");
-    await expect(notice).toBeVisible();
-    await expect(page.getByRole("button", { name: "下書きを復元" })).toBeVisible();
-
-    const beforeTitleTop = (await page.locator("#title").boundingBox())!.y;
-    const noticeBox = (await notice.boundingBox())!;
-    const viewport = page.viewportSize()!;
-    expect(noticeBox.x + noticeBox.width).toBeGreaterThan(viewport.width / 2);
-
-    await page.getByRole("button", { name: "下書きを復元" }).click();
-    await expect(notice).toBeHidden();
-    const afterTitleTop = (await page.locator("#title").boundingBox())!.y;
-    expect(afterTitleTop).toBe(beforeTitleTop);
-
-    await expect(page.locator("#title")).toHaveValue("下書きのページ");
-    await expect(page.locator("#body")).toHaveText("下書きの本文");
-
-    await page.getByRole("button", { name: "保存" }).click();
-    await expect(page.locator("#summary")).toHaveValue("下書きの要約");
-    await page.getByRole("dialog").getByRole("button", { name: "保存" }).click();
-    await expect(page.getByText("ページ「下書きのページ」を作成しました。")).toBeVisible();
-    await page.getByRole("link", { name: "キャンセル" }).click();
-    await page.waitForURL(/\/pages\/\d+$/);
-    const id = new URL(page.url()).pathname.split("/").pop();
-    const left = await page.evaluate(
-      (pageId) => ({
-        created: localStorage.getItem("test-wiki:page-draft:new"),
-        saved: localStorage.getItem(`test-wiki:page-draft:${pageId}`),
-      }),
-      id,
-    );
-    expect(left.created).toBeNull();
-    expect(left.saved).toBeNull();
-  });
-
-  test("要約だけの変更でも離脱確認が出て、非表示になったときも下書きが残る", async ({ page }) => {
+test.describe("編集画面の離脱確認と保存操作", () => {
+  test("要約だけの変更でも離脱確認ダイアログが出る", async ({ page }) => {
     await login(page);
     await page.goto("/pages/new");
     await page.locator("#title").fill("要約だけのページ");
@@ -105,13 +54,6 @@ test.describe("編集のローカル下書き", () => {
     await leaveDialog.getByRole("button", { name: "編集を続ける" }).click();
     await expect(leaveDialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/pages/${id}/edit$`));
-
-    await page.evaluate(() => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    const raw = await page.evaluate((pageId) => localStorage.getItem(`test-wiki:page-draft:${pageId}`), id);
-    expect(raw).toContain("要約だけ変えた");
 
     // 「ページを離れる」を選ぶと遷移できる
     await page.getByRole("link", { name: "キャンセル" }).click();

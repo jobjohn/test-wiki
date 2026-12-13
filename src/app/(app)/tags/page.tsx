@@ -6,6 +6,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { TagGraph } from "@/components/TagGraph";
 import { Badge } from "@/components/ui/badge";
 import { requireAccess } from "@/lib/access";
+import { tagHref } from "@/lib/front-matter";
 import { listTagsWithCounts, tagGraph } from "@/lib/pages";
 
 export const metadata: Metadata = { title: "タグ" };
@@ -42,7 +43,7 @@ export default async function TagsPage() {
         <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
           {tags.map((tag) => (
             <Badge key={tag.id} variant="highlight" asChild className="pointer-events-auto shadow-xs backdrop-blur-sm">
-              <Link href={`/tags/${encodeURIComponent(tag.name)}`}>
+              <Link href={tagHref(tag.name)}>
                 <Tag aria-hidden />
                 {tag.name} {tag.count}
               </Link>

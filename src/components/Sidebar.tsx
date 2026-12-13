@@ -15,6 +15,7 @@ import {
   Paperclip,
   Pencil,
   Search,
+  Settings,
   Tags,
   TextCursorInput,
   Trash2,
@@ -526,7 +527,27 @@ export function Sidebar({
       {user !== undefined && (
         <SidebarFooter className="border-t border-sidebar-border">
           {user ? (
-            <UserMenu sidebar name={user.name} email={user.email} roleName={user.roleName} isAdmin={user.isAdmin} />
+            <>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname.startsWith("/settings") || pathname.startsWith("/account") || pathname.startsWith("/users")}
+                    tooltip="設定"
+                    className="max-md:min-h-11"
+                  >
+                    <Link
+                      href={user.isAdmin ? "/settings" : "/account"}
+                      aria-current={pathname.startsWith("/settings") || pathname.startsWith("/account") || pathname.startsWith("/users") ? "page" : undefined}
+                    >
+                      <Settings aria-hidden />
+                      <span>設定</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+              <UserMenu sidebar name={user.name} email={user.email} roleName={user.roleName} />
+            </>
           ) : (
             <SidebarMenu>
               <SidebarMenuItem>

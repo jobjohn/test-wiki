@@ -18,6 +18,8 @@ export const moveFolderAction = async (): Promise<{ error?: string }> => ({});
 export const savePageAction = noop;
 export const deletePageAction = noopAction;
 export const movePageAction = async (): Promise<{ error?: string }> => ({});
+export const renamePageAction = async (): Promise<{ error?: string; notice?: string }> => ({});
+export const trashPageAction = async (): Promise<{ error?: string; notice?: string; fallbackHref?: string }> => ({});
 export const restoreRevisionAction = noopAction;
 export const saveSettingsAction = noop;
 export const completeSetupAction = noop;

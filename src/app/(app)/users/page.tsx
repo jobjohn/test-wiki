@@ -1,9 +1,9 @@
-import { FileUp, Info, Pencil, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { FileUp, Info, Pencil, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteUserAction } from "@/actions/users";
 import { ConfirmAction } from "@/components/ConfirmAction";
-import { PageTitle } from "@/components/PageTitle";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { requireAccess } from "@/lib/access";
 import { formatDateTime } from "@/lib/format";
 import { listUsers, ROLES, STATUSES } from "@/lib/users";
 
-export const metadata: Metadata = { title: "管理者設定" };
+export const metadata: Metadata = { title: "設定（管理者）" };
 
 const ROLE_VARIANT = { admin: "highlight", general: "secondary" } as const;
 
@@ -23,10 +23,12 @@ export default async function UsersPage() {
 
   return (
     <div className="grid gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <SettingsTabs active="admin" isAdmin />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <PageTitle icon={Users}>管理者設定</PageTitle>
-          <p className="mt-1 text-sm text-muted-foreground">ユーザーの追加・ロール（権限）の変更・無効化ができます。</p>
+          <h2 className="text-base font-semibold">ユーザー管理</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">ユーザーの追加・ロール（権限）の変更・無効化ができます。</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" asChild>
@@ -42,7 +44,7 @@ export default async function UsersPage() {
             </Link>
           </Button>
         </div>
-      </header>
+      </div>
 
       <Card className="py-2">
         <CardContent className="px-2">

@@ -6,18 +6,20 @@ import { PageList } from "@/components/PageList";
 import { PageTitle } from "@/components/PageTitle";
 import { Card, CardContent } from "@/components/ui/card";
 import { canViewContent, requireAccess } from "@/lib/access";
-import { safeDecode } from "@/lib/params";
 import { findTagByName, pagesForTag } from "@/lib/pages";
+import { safeDecode } from "@/lib/params";
 
-type Props = { params: Promise<{ name: string }> };
+type Props = { params: Promise<{ name: string[] }> };
+
+const decodeTagName = (segments: string[]) => segments.map(safeDecode).join("/");
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  return { title: (await canViewContent()) ? `タグ: ${safeDecode((await params).name)}` : "タグ" };
+  return { title: (await canViewContent()) ? `タグ: ${decodeTagName((await params).name)}` : "タグ" };
 }
 
 export default async function TagPage({ params }: Props) {
   await requireAccess();
-  const tag = findTagByName(safeDecode((await params).name));
+  const tag = findTagByName(decodeTagName((await params).name));
   if (!tag) notFound();
   const pages = pagesForTag(tag.id);
 

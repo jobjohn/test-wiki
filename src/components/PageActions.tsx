@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Ellipsis, History, Pencil, Trash2 } from "lucide-react";
+import { Download, Ellipsis, History, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { deletePageAction } from "@/actions/pages";
@@ -14,27 +14,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ConfirmAction } from "./ConfirmAction";
 
-/** 記事の操作（編集・履歴・ダウンロード・ゴミ箱）を「…」にまとめる */
-export function PageActions({
-  pageId,
-  title,
-  editable,
-  onEdit,
-}: {
-  pageId: number;
-  title: string;
-  editable: boolean;
-  onEdit?: () => void;
-}) {
+/** 記事の補助操作（履歴・ダウンロード・ゴミ箱）を「…」にまとめる */
+export function PageActions({ pageId, title, editable }: { pageId: number; title: string; editable: boolean }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <>
-      {editable && !onEdit && (
-        <Link href={`/pages/${pageId}/edit`} accessKey="e" tabIndex={-1} className="sr-only">
-          編集
-        </Link>
-      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="icon" aria-label="ページの操作" className="max-md:size-11">
@@ -42,20 +27,6 @@ export function PageActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {editable &&
-            (onEdit ? (
-              <DropdownMenuItem className="max-md:min-h-11" onSelect={onEdit}>
-                <Pencil aria-hidden />
-                編集
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem asChild className="max-md:min-h-11">
-                <Link href={`/pages/${pageId}/edit`}>
-                  <Pencil aria-hidden />
-                  編集
-                </Link>
-              </DropdownMenuItem>
-            ))}
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={`/pages/${pageId}/revisions`}>
               <History aria-hidden />

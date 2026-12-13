@@ -3,12 +3,13 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { ancestorsOf, type Folder as FolderType } from "@/lib/folders";
+import { cn } from "@/lib/utils";
 
 /** ホーム > 親フォルダ > … のパンくずリスト（includeSelf でそのフォルダ自身も含める） */
-export function FolderBreadcrumbs({ folder, includeSelf = true }: { folder: FolderType; includeSelf?: boolean }) {
+export function FolderBreadcrumbs({ folder, includeSelf = true, className }: { folder: FolderType; includeSelf?: boolean; className?: string }) {
   const chain = includeSelf ? [...ancestorsOf(folder), folder] : ancestorsOf(folder);
   return (
-    <Breadcrumb className="mb-1">
+    <Breadcrumb className={cn("mb-1", className)}>
       <BreadcrumbList className="gap-1 sm:gap-1.5">
         <BreadcrumbItem>
           <BreadcrumbLink asChild>
@@ -33,9 +34,9 @@ export function FolderBreadcrumbs({ folder, includeSelf = true }: { folder: Fold
 }
 
 /** 任意のパンくず（リンクと現在地の並び） */
-export function SimpleBreadcrumb({ items }: { items: { href: string; label: string }[] }) {
+export function SimpleBreadcrumb({ items, className }: { items: { href: string; label: string }[]; className?: string }) {
   return (
-    <Breadcrumb className="mb-1">
+    <Breadcrumb className={cn("mb-1", className)}>
       <BreadcrumbList className="gap-1 sm:gap-1.5">
         {items.map((item, i) => (
           <Fragment key={item.href}>

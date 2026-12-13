@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useActionState, useState } from "react";
 import { createApiTokenAction, revokeApiTokenAction } from "@/actions/api-tokens";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -10,6 +10,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DEFAULT_TOKEN_EXPIRY,
   DEFAULT_TOKEN_SCOPE,
@@ -41,13 +42,94 @@ export interface ApiTokenRow {
   expired: boolean;
 }
 
-/** MCP クライアントへの登録コマンド（トークンが分かっていればそれを埋める） */
-export function connectCommand(origin: string, token = "<トークン>") {
-  return `claude mcp add --transport http wiki ${origin}/api/mcp --header "Authorization: Bearer ${token}"`;
+/** 汎用的な MCP サーバー設定 JSON の例（Streamable HTTP） */
+export function mcpConfigJson(origin: string, token = "<トークン>") {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        wiki: {
+          url: `${origin}/api/mcp`,
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** 汎用的な MCP サーバー設定 JSON の例（stdio / mcp-remote ブリッジ） */
+export function mcpStdioConfigJson(origin: string, token = "<トークン>") {
+  const args = [
+    "-y",
+    "mcp-remote",
+    `${origin}/api/mcp`,
+    "--transport",
+    "http-only",
+    ...(origin.startsWith("http://") ? ["--allow-http"] : []),
+    "--header",
+    "Authorization: Bearer ${WIKI_API_TOKEN}",
+  ];
+  return JSON.stringify(
+    {
+      mcpServers: {
+        wiki: {
+          command: "npx",
+          args,
+          env: {
+            WIKI_API_TOKEN: token,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** AI に MCP サーバーの接続設定を行わせるための汎用プロンプト（Streamable HTTP） */
+export function mcpSetupPrompt(origin: string) {
+  return [
+    "以下の接続情報で、この Wiki の MCP サーバーをセットアップしてください。",
+    "",
+    "- サーバー名: wiki",
+    "- トランスポート: Streamable HTTP (HTTP)",
+    `- URL: ${origin}/api/mcp`,
+    "- 認証ヘッダー: Authorization: Bearer <トークン>",
+    "",
+    "手順:",
+    "1. `<トークン>` がそのままの場合は、設定前にアクセストークンを私に尋ねてください。",
+    "2. お使いの環境の MCP 設定に上記サーバーを登録してください（トークンを含む設定は Git 管理対象に含めないでください）。",
+    "3. 登録できたら、MCP サーバーに接続して利用可能なツールを取得できることを確認し、結果を報告してください。",
+  ].join("\n");
+}
+
+/** AI に MCP サーバーの接続設定を行わせるための汎用プロンプト（stdio / mcp-remote ブリッジ） */
+export function mcpStdioSetupPrompt(origin: string) {
+  const allowHttp = origin.startsWith("http://") ? "（HTTP 接続のため `--allow-http` も付与）" : "";
+  return [
+    "以下の接続情報で、この Wiki の MCP サーバーを stdio（mcp-remote 経由）でセットアップしてください。",
+    "",
+    "- サーバー名: wiki",
+    "- トランスポート: stdio（`npx -y mcp-remote` で HTTP ブリッジ）",
+    `- 接続先 URL: ${origin}/api/mcp${allowHttp}`,
+    "- 認証ヘッダー: Authorization: Bearer ${WIKI_API_TOKEN}",
+    "- 環境変数: WIKI_API_TOKEN=<トークン>",
+    "",
+    "設定例（JSON）:",
+    mcpStdioConfigJson(origin),
+    "",
+    "手順:",
+    "1. `<トークン>` がそのままの場合は、設定前にアクセストークンを私に尋ねてください。",
+    "2. お使いの環境の MCP 設定に上記 stdio サーバーを登録してください（トークンを含む設定は Git 管理対象に含めないでください）。",
+    "3. 登録できたら、MCP サーバーに接続して利用可能なツールを取得できることを確認し、結果を報告してください。",
+  ].join("\n");
 }
 
 /** 発行フォーム。発行直後だけ、平文のトークンを 1 回表示する */
-export function ApiTokenForm({ origin, writeEnabled = false }: { origin: string; writeEnabled?: boolean }) {
+export function ApiTokenForm({ writeEnabled = false }: { writeEnabled?: boolean }) {
   const [state, action] = useActionState(createApiTokenAction, {});
   const initialScope = state.values?.scope && isTokenScope(state.values.scope) ? state.values.scope : DEFAULT_TOKEN_SCOPE;
   const [scope, setScope] = useState<TokenScope>(writeEnabled ? initialScope : "read");
@@ -67,8 +149,6 @@ export function ApiTokenForm({ origin, writeEnabled = false }: { origin: string;
               トークン「{state.token.name}」を発行しました。<strong>この画面を離れると再表示できません。</strong>今のうちにコピーしてください。
             </p>
             <CopyText text={state.token.value} className="h-auto break-all whitespace-normal" />
-            <p>Claude Code に登録するコマンド:</p>
-            <CopyText text={connectCommand(origin, state.token.value)} className="h-auto break-all whitespace-normal" />
           </AlertDescription>
         </Alert>
       )}
@@ -78,7 +158,7 @@ export function ApiTokenForm({ origin, writeEnabled = false }: { origin: string;
           <div className="grid gap-5 sm:grid-cols-[1fr_12rem_14rem]">
             <Field>
               <FieldLabel htmlFor="token-name">名前</FieldLabel>
-              <Input id="token-name" name="name" maxLength={TOKEN_NAME_MAX_LENGTH} placeholder="例: 自分のノート PC の Claude Code" required defaultValue={state.values?.name} />
+              <Input id="token-name" name="name" maxLength={TOKEN_NAME_MAX_LENGTH} placeholder="例: ノート PC 用" required defaultValue={state.values?.name} />
             </Field>
             <Field>
               <FieldLabel htmlFor="token-scope">権限</FieldLabel>
@@ -88,7 +168,7 @@ export function ApiTokenForm({ origin, writeEnabled = false }: { origin: string;
                   {TOKEN_SCOPES.write}
                 </NativeSelectOption>
               </NativeSelect>
-              {!writeEnabled && <FieldDescription>書き込みは、管理者が設定で許可すると選べます。</FieldDescription>}
+              {!writeEnabled && <FieldDescription>書き込みは、管理者が一般設定で許可すると選べます。</FieldDescription>}
             </Field>
             <Field>
               <FieldLabel htmlFor="token-expiry">有効期限</FieldLabel>
@@ -105,7 +185,7 @@ export function ApiTokenForm({ origin, writeEnabled = false }: { origin: string;
             <Alert variant="warning">
               <TriangleAlert aria-hidden />
               <AlertDescription>
-                書き込み権限のトークンを持つ AI は、あなたの権限で Wiki のページやリンクを作成・書き換えできます。信頼できるクライアントだけに使ってください。書き込みトークンは無期限にできません。
+                書き込み権限のトークンを持つクライアントは、あなたの権限で Wiki のページやリンクを作成・書き換えできます。信頼できるクライアントだけに使ってください。書き込みトークンは無期限にできません。
               </AlertDescription>
             </Alert>
           )}
@@ -179,19 +259,93 @@ export function ApiTokenList({ tokens }: { tokens: ApiTokenRow[] }) {
   );
 }
 
-/** 接続方法の説明 */
+/** 汎用的な MCP クライアントへの接続方法 */
 export function McpGuide({ origin, writeEnabled = false }: { origin: string; writeEnabled?: boolean }) {
+  const endpoint = `${origin}/api/mcp`;
+  const configJson = mcpConfigJson(origin);
+  const setupPrompt = mcpSetupPrompt(origin);
+  const stdioConfigJson = mcpStdioConfigJson(origin);
+  const stdioSetupPrompt = mcpStdioSetupPrompt(origin);
+
   return (
-    <div className="grid gap-2 text-sm">
-      <p className="flex items-center gap-2">
-        <KeyRound className="size-4" aria-hidden />
+    <div className="grid gap-4 text-sm">
+      <p>
         {writeEnabled
-          ? "この Wiki を AI（MCP 対応のクライアント）から読み取り、または読み取り・書き込みで使えます。トークンを発行して、次のように登録してください。"
-          : "この Wiki を AI（MCP 対応のクライアント）から読み取り専用で使えます。トークンを発行して、次のように登録してください。"}
+          ? "MCP（Model Context Protocol）対応のクライアントから、この Wiki の読み取り・書き込みができます。"
+          : "MCP（Model Context Protocol）対応のクライアントから、この Wiki を読み取り専用で参照できます。"}
+        上で発行したアクセストークンを使い、お使いのクライアントに次の接続情報を登録してください。
       </p>
-      <CopyText text={connectCommand(origin)} className="h-auto break-all whitespace-normal" />
+
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-[max-content_1fr] sm:items-center">
+        <dt className="text-muted-foreground">エンドポイント URL</dt>
+        <dd>
+          <CopyText text={endpoint} className="h-auto break-all whitespace-normal font-mono" />
+        </dd>
+
+        <dt className="text-muted-foreground">認証ヘッダー</dt>
+        <dd>
+          <CopyText text="Authorization: Bearer <トークン>" className="h-auto break-all whitespace-normal font-mono" />
+        </dd>
+      </dl>
+
+      <Tabs defaultValue="http" className="gap-3">
+        <TabsList>
+          <TabsTrigger value="http">Streamable HTTP</TabsTrigger>
+          <TabsTrigger value="stdio">stdio（HTTP ブリッジ）</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="http" className="grid gap-4">
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">設定ファイルの記述例（JSON）</span>
+              <CopyText text={configJson} display="JSON をコピー" />
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">
+              <code>{configJson}</code>
+            </pre>
+          </div>
+
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">AI にセットアップさせるプロンプト</span>
+              <CopyText text={setupPrompt} display="プロンプトをコピー" />
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 text-xs leading-relaxed whitespace-pre-wrap">
+              {setupPrompt}
+            </pre>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="stdio" className="grid gap-4">
+          <p className="text-muted-foreground">
+            stdio のみ対応のクライアントからは、<code>mcp-remote</code>（要 Node.js）経由で同じエンドポイントへ接続できます。
+          </p>
+
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">設定ファイルの記述例（JSON）</span>
+              <CopyText text={stdioConfigJson} display="JSON をコピー" />
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">
+              <code>{stdioConfigJson}</code>
+            </pre>
+          </div>
+
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">AI にセットアップさせるプロンプト</span>
+              <CopyText text={stdioSetupPrompt} display="プロンプトをコピー" />
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 text-xs leading-relaxed whitespace-pre-wrap">
+              {stdioSetupPrompt}
+            </pre>
+          </div>
+        </TabsContent>
+      </Tabs>
+
       <p className="text-muted-foreground">
-        URL は {origin}/api/mcp です。トークンは作成したユーザーの権限で動き、ユーザーを無効にすると使えなくなります。{writeEnabled ? "" : "書き込みを使うには、管理者が設定で「MCP からの書き込みを許可」する必要があります。"}
+        <code>&lt;トークン&gt;</code> の部分に発行したアクセストークンを入れてください。トークンは作成したユーザーの権限で動き、ユーザーを無効にすると使えなくなります。
+        {writeEnabled ? "" : "書き込みを使うには、管理者が一般設定で「MCP からの書き込みを許可」する必要があります。"}
       </p>
     </div>
   );

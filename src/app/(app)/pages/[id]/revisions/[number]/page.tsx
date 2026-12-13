@@ -42,31 +42,67 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="grid gap-4">
-      <div>
-        <SimpleBreadcrumb
-          items={[
-            { href: `/pages/${page.id}`, label: page.title },
-            { href: `/pages/${page.id}/revisions`, label: "履歴" },
-          ]}
-        />
-        <PageTitle>
-          {revision.title} <Badge variant="secondary">v{revision.version}</Badge>
-        </PageTitle>
-        <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <Clock className="size-3.5" aria-hidden /> {formatDateTime(revision.createdAt)}
-          </span>
-          {revision.userName && (
+      <header className="grid gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <SimpleBreadcrumb
+            className="mb-0"
+            items={[
+              { href: `/pages/${page.id}`, label: page.title },
+              { href: `/pages/${page.id}/revisions`, label: "履歴" },
+            ]}
+          />
+          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="inline-flex items-center gap-1">
-              <User className="size-3.5" aria-hidden /> {revision.userName}
+              <Clock className="size-3.5" aria-hidden /> {formatDateTime(revision.createdAt)}
             </span>
-          )}
-          {revision.summary && <span>{revision.summary}</span>}
-        </p>
+            {revision.userName && (
+              <span className="inline-flex items-center gap-1">
+                <User className="size-3.5" aria-hidden /> {revision.userName}
+              </span>
+            )}
+            {revision.summary && <span>{revision.summary}</span>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PageTitle>
+            {revision.title} <Badge variant="secondary">v{revision.version}</Badge>
+          </PageTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit(user) && !isCurrent && (
+              <ConfirmAction
+                action={restoreRevisionAction.bind(null, page.id, revision.number)}
+                title={`v${revision.version} に戻しますか？`}
+                description={restoreDescription(scope)}
+                confirmLabel="この版に戻す"
+                trigger={
+                  <Button>
+                    <RotateCcw aria-hidden />
+                    この版に戻す
+                  </Button>
+                }
+              />
+            )}
+            {previous && (
+              <Button variant="outline" asChild>
+                <Link href={`/pages/${page.id}/revisions/${previous.number}`}>
+                  <ArrowLeft aria-hidden />v{previous.version}
+                </Link>
+              </Button>
+            )}
+            {next && (
+              <Button variant="outline" asChild>
+                <Link href={`/pages/${page.id}/revisions/${next.number}`}>
+                  v{next.version}
+                  <ArrowRight aria-hidden />
+                </Link>
+              </Button>
+            )}
+          </div>
+        </div>
         {revision.tags === null ? (
-          <p className="mt-1 text-sm text-muted-foreground">この版はタグとフォルダを記録する前の版です。</p>
+          <p className="text-sm text-muted-foreground">この版はタグとフォルダを記録する前の版です。</p>
         ) : (
-          <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <Folder className="size-3.5" aria-hidden /> フォルダ: {folder ? folderPathName(folder) : revision.folderId === null ? "なし" : "（削除済み）"}
             </span>
@@ -75,39 +111,7 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
             </span>
           </p>
         )}
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {canEdit(user) && !isCurrent && (
-          <ConfirmAction
-            action={restoreRevisionAction.bind(null, page.id, revision.number)}
-            title={`v${revision.version} に戻しますか？`}
-            description={restoreDescription(scope)}
-            confirmLabel="この版に戻す"
-            trigger={
-              <Button>
-                <RotateCcw aria-hidden />
-                この版に戻す
-              </Button>
-            }
-          />
-        )}
-        {previous && (
-          <Button variant="outline" asChild>
-            <Link href={`/pages/${page.id}/revisions/${previous.number}`}>
-              <ArrowLeft aria-hidden />v{previous.version}
-            </Link>
-          </Button>
-        )}
-        {next && (
-          <Button variant="outline" asChild>
-            <Link href={`/pages/${page.id}/revisions/${next.number}`}>
-              v{next.version}
-              <ArrowRight aria-hidden />
-            </Link>
-          </Button>
-        )}
-      </div>
+      </header>
 
       <Collapsible defaultOpen className="group/diff">
         <CollapsibleTrigger asChild>

@@ -23,7 +23,7 @@ const meta = {
     ),
     initialForm: {
       title: "認証 API 仕様",
-      body: "---\ntags: API 認証\n---\n# 概要\n\nログイン API の仕様です。\n\n## エンドポイント\n\nPOST /api/login\n\n## エラー\n\n401 Unauthorized\n",
+      body: "---\ntags:\n  - API\n  - 認証\n---\n# 概要\n\nログイン API の仕様です。\n\n## エンドポイント\n\nPOST /api/login\n\n## エラー\n\n401 Unauthorized\n",
       folderId: "",
       position: "",
       tags: "API, 認証",
