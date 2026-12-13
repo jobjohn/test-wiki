@@ -20,7 +20,14 @@ const meta = {
   title: "Components/Sidebar",
   component: Sidebar,
   tags: ["autodocs"],
-  args: { tree, canEdit: true, collapsible: "none", className: "h-auto rounded-2xl border" },
+  args: {
+    wikiName: "開発チーム Wiki",
+    user: { name: "Wiki 管理者", email: "admin@example.com", roleName: "管理者", isAdmin: true, canEdit: true },
+    tree,
+    canEdit: true,
+    collapsible: "none",
+    className: "h-auto rounded-2xl border",
+  },
   decorators: [
     (Story) => (
       <SidebarProvider className="min-h-0">

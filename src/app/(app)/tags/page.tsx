@@ -13,22 +13,10 @@ export const metadata: Metadata = { title: "タグ" };
 export default async function TagsPage() {
   await requireAccess();
   const tags = listTagsWithCounts();
-  return (
-    <div className="grid gap-5">
-      <PageTitle icon={TagsIcon}>タグ</PageTitle>
-      {tags.length > 0 && <TagGraph data={tagGraph()} />}
-      {tags.length ? (
-        <div className="flex flex-wrap gap-2">
-          {tags.map((tag) => (
-            <Badge key={tag.id} variant="highlight" asChild>
-              <Link href={`/tags/${encodeURIComponent(tag.name)}`}>
-                <Tag aria-hidden />
-                {tag.name} {tag.count}
-              </Link>
-            </Badge>
-          ))}
-        </div>
-      ) : (
+  if (!tags.length) {
+    return (
+      <div className="grid gap-5">
+        <PageTitle icon={TagsIcon}>タグ</PageTitle>
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -38,7 +26,30 @@ export default async function TagsPage() {
             <EmptyDescription>ページ編集画面でタグを付けられます。</EmptyDescription>
           </EmptyHeader>
         </Empty>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div data-full-bleed="" className="relative h-[calc(100svh-var(--header-height))] w-full overflow-hidden">
+      <TagGraph data={tagGraph()} className="h-full min-h-0 rounded-none border-0 bg-transparent" />
+
+      <div className="pointer-events-none absolute top-4 left-4 z-10 md:top-6 md:left-8">
+        <PageTitle icon={TagsIcon}>タグ</PageTitle>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-4 md:px-8 md:pb-6">
+        <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+          {tags.map((tag) => (
+            <Badge key={tag.id} variant="highlight" asChild className="pointer-events-auto shadow-xs backdrop-blur-sm">
+              <Link href={`/tags/${encodeURIComponent(tag.name)}`}>
+                <Tag aria-hidden />
+                {tag.name} {tag.count}
+              </Link>
+            </Badge>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

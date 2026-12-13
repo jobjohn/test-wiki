@@ -33,14 +33,13 @@ function assertAtLeast44(box: { width: number; height: number } | null) {
 }
 
 test.describe("狭い画面のタップ領域", () => {
-  test("フォルダの開閉とヘッダーのアイコンは 44px 以上", async ({ page }) => {
+  test("フォルダの開閉とサイドバー・ヘッダーのアイコンは 44px 以上", async ({ page }) => {
     await login(page);
     const menu = page.getByRole("button", { name: "メニュー", exact: true });
     assertAtLeast44(await menu.boundingBox());
-    assertAtLeast44(await page.getByRole("button", { name: "ユーザーメニュー" }).boundingBox());
-    assertAtLeast44(await page.getByRole("link", { name: "新規ページ" }).boundingBox());
 
     await menu.click();
+    assertAtLeast44(await page.getByRole("button", { name: "ユーザーメニュー" }).boundingBox());
     // ほかのテストで作ったフォルダもあるので、先頭のフォルダで測る
     const toggle = page.getByRole("button", { name: /を(開く|閉じる)$/ }).first();
     await expect(toggle).toBeVisible();

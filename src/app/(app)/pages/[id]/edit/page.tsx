@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { FolderBreadcrumbs } from "@/components/Breadcrumbs";
 import { PageForm } from "@/components/PageForm";
 import { requireAccess } from "@/lib/access";
+import { getFolder } from "@/lib/folders";
 import { parseId } from "@/lib/params";
 import { frontMatterTags } from "@/lib/front-matter";
 import { getPage, listTagNames } from "@/lib/pages";
@@ -14,10 +16,10 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
   const id = parseId((await params).id);
   const page = getPage(id);
   if (!page) notFound();
+  const folder = page.folderId ? getFolder(page.folderId) : undefined;
 
   return (
-    // 狭い画面ではタイトル以外を残りの高さに収め、保存バーを画面下に残す（本文欄がスクロールする）
-    <div className="flex flex-col gap-5 max-md:-mb-16 max-md:h-[calc(100svh-var(--header-height)-1.5rem)] max-md:min-h-0">
+    <article className="page max-md:-mb-16 max-md:flex max-md:h-[calc(100svh-var(--header-height)-1.5rem)] max-md:min-h-0 max-md:flex-col">
       {/* タイトルの入力欄が見出しを兼ねるので、見出しは読み上げ用にだけ残す */}
       <h1 className="sr-only">ページを編集</h1>
       <PageForm
@@ -33,7 +35,8 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
         }}
         tagSuggestions={listTagNames()}
         cancelHref={`/pages/${page.id}`}
+        breadcrumbs={folder ? <FolderBreadcrumbs folder={folder} /> : undefined}
       />
-    </div>
+    </article>
   );
 }

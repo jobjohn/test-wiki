@@ -1,33 +1,155 @@
 "use client";
 
-import { Bookmark, ChevronRight, FilePlus, FileText, Folder, FolderOpen, FolderPlus, History, House, Paperclip, Tags, Trash2 } from "lucide-react";
+import {
+  BookOpen,
+  Bookmark,
+  ChevronRight,
+  FilePlus,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  History,
+  House,
+  LogIn,
+  Paperclip,
+  Pencil,
+  Search,
+  Tags,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState, type ComponentProps, type DragEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 import { moveFolderAction } from "@/actions/folders";
-import { movePageAction } from "@/actions/pages";
+import { movePageAction, renamePageAction, trashPageAction } from "@/actions/pages";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
 import {
   Sidebar as SidebarRoot,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarRail,
+  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { UserMenu } from "./UserMenu";
+
+export interface ShellUser {
+  name: string;
+  email: string;
+  roleName: string;
+  isAdmin: boolean;
+  canEdit: boolean;
+}
 
 export interface TreeData {
   folders: { id: number; name: string; parentId: number | null }[];
   pages: { id: number; title: string; folderId: number | null }[];
+}
+
+function SidebarSearch() {
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const { open, setOpen, isMobile, setOpenMobile, state } = useSidebar();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // 「/」キーで検索ボックスへ移動（サイドバーが閉じていれば開いてからフォーカスする）
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target?.closest("input, textarea, select, [contenteditable]");
+      if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        if (isMobile) {
+          setOpenMobile(true);
+          window.setTimeout(() => inputRef.current?.focus(), 50);
+        } else if (!open) {
+          setOpen(true);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        } else {
+          inputRef.current?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isMobile, open, setOpen, setOpenMobile]);
+
+  return (
+    <>
+      <Form action="/search" role="search" onSubmit={() => setOpenMobile(false)} className="group-data-[collapsible=icon]:hidden">
+        <InputGroup className="bg-background">
+          <InputGroupAddon>
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={inputRef}
+            type="search"
+            name="q"
+            key={pathname === "/search" ? params.get("q") : "q"}
+            defaultValue={pathname === "/search" ? (params.get("q") ?? "") : ""}
+            placeholder="検索"
+            aria-label="Wiki を検索"
+          />
+          <InputGroupAddon align="inline-end" className="max-md:hidden">
+            <Kbd>/</Kbd>
+          </InputGroupAddon>
+        </InputGroup>
+        <input type="hidden" name="go" value="1" />
+      </Form>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Wiki を検索"
+            className="hidden size-8 group-data-[collapsible=icon]:inline-flex"
+            onClick={() => {
+              setOpen(true);
+              requestAnimationFrame(() => inputRef.current?.focus());
+            }}
+          >
+            <Search aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="right" hidden={state !== "collapsed" || isMobile}>
+          検索 (/)
+        </TooltipContent>
+      </Tooltip>
+    </>
+  );
 }
 
 type DragItem = { kind: "page" | "folder"; id: number };
@@ -47,11 +169,75 @@ const NAV = [
 ];
 
 /** サイドバー（ナビゲーションと、フォルダ・ページのツリー）。PC では右端のドラッグで幅を変え、閉じるとアイコン表示になる。スマートフォンではシートとして開く */
-export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree: TreeData | null; canEdit: boolean; loggedIn?: boolean } & ComponentProps<typeof SidebarRoot>) {
+export function Sidebar({
+  wikiName,
+  user,
+  tree,
+  canEdit,
+  loggedIn = canEdit,
+  ...props
+}: {
+  wikiName?: string;
+  user?: ShellUser | null;
+  tree: TreeData | null;
+  canEdit: boolean;
+  loggedIn?: boolean;
+} & ComponentProps<typeof SidebarRoot>) {
   const pathname = usePathname();
-  const { setOpenMobile } = useSidebar();
+  const router = useRouter();
+  const { setOpenMobile, state, isMobile } = useSidebar();
   // 別の画面へ移動したら、スマートフォンのメニューを閉じる
   useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
+
+  // ページ右クリックメニューからの「タイトル変更」「削除」用ダイアログ状態
+  const [renameTarget, setRenameTarget] = useState<{ id: number; title: string } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renamePending, setRenamePending] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title: string } | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
+
+  const openRename = (page: { id: number; title: string }) => {
+    setRenameTarget(page);
+    setRenameValue(page.title);
+    setRenameError(null);
+  };
+
+  const submitRename = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!renameTarget || renamePending) return;
+    setRenamePending(true);
+    setRenameError(null);
+    try {
+      const result = await renamePageAction(renameTarget.id, renameValue);
+      if (result.error) {
+        setRenameError(result.error);
+      } else {
+        setRenameTarget(null);
+        if (result.notice) toast.success(result.notice);
+      }
+    } finally {
+      setRenamePending(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deletePending) return;
+    const target = deleteTarget;
+    setDeletePending(true);
+    try {
+      const result = await trashPageAction(target.id);
+      if (result.error) {
+        toast.error(result.error);
+      } else {
+        setDeleteTarget(null);
+        if (result.notice) toast.success(result.notice);
+        if (current.pageId === target.id) router.push(result.fallbackHref ?? "/");
+      }
+    } finally {
+      setDeletePending(false);
+    }
+  };
 
   const { folderChildren, pagesByFolder, parentOf } = useMemo(() => {
     const folderChildren = new Map<number | null, TreeData["folders"]>();
@@ -203,14 +389,43 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
       })}
       {(pagesByFolder.get(parentId) ?? []).map((page) => {
         const active = current.pageId === page.id;
+        const button = (
+          <SidebarMenuButton asChild isActive={active}>
+            <Link href={`/pages/${page.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "page", id: page.id })}>
+              <FileText aria-hidden />
+              <span>{page.title}</span>
+            </Link>
+          </SidebarMenuButton>
+        );
         return (
           <SidebarMenuItem key={`p${page.id}`}>
-            <SidebarMenuButton asChild isActive={active}>
-              <Link href={`/pages/${page.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "page", id: page.id })}>
-                <FileText aria-hidden />
-                <span>{page.title}</span>
-              </Link>
-            </SidebarMenuButton>
+            {canEdit ? (
+              <ContextMenu>
+                <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onSelect={() => {
+                      setOpenMobile(false);
+                      router.push(`/pages/${page.id}/edit`);
+                    }}
+                  >
+                    <Pencil aria-hidden />
+                    編集
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => openRename(page)}>
+                    <TextCursorInput aria-hidden />
+                    タイトル変更
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem variant="destructive" onSelect={() => setDeleteTarget(page)}>
+                    <Trash2 aria-hidden />
+                    削除
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ) : (
+              button
+            )}
           </SidebarMenuItem>
         );
       })}
@@ -221,7 +436,35 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
 
   return (
     <SidebarRoot collapsible="icon" {...props}>
-      <nav aria-label="サイドバー" className="flex h-full min-h-0 flex-1 flex-col">
+      {wikiName !== undefined && (
+        <SidebarHeader className="border-b border-sidebar-border">
+          <div className="flex items-center justify-between gap-1 group-data-[collapsible=icon]:flex-col">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  asChild
+                  className="min-w-0 justify-start px-2 font-semibold group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+                >
+                  <Link href="/" aria-label={wikiName}>
+                    <BookOpen className="shrink-0" aria-hidden />
+                    <span className="truncate group-data-[collapsible=icon]:hidden">{wikiName}</span>
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right" hidden={state !== "collapsed" || isMobile}>
+                {wikiName}
+              </TooltipContent>
+            </Tooltip>
+            <SidebarTrigger className="size-8 shrink-0 max-md:size-11" />
+          </div>
+
+          <Suspense fallback={<div className="h-8 group-data-[collapsible=icon]:hidden" />}>
+            <SidebarSearch />
+          </Suspense>
+        </SidebarHeader>
+      )}
+      <nav aria-label="サイドバー" className="flex min-h-0 flex-1 flex-col">
         <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
@@ -280,7 +523,74 @@ export function Sidebar({ tree, canEdit, loggedIn = canEdit, ...props }: { tree:
         </SidebarGroup>
         </SidebarContent>
       </nav>
+      {user !== undefined && (
+        <SidebarFooter className="border-t border-sidebar-border">
+          {user ? (
+            <UserMenu sidebar name={user.name} email={user.email} roleName={user.roleName} isAdmin={user.isAdmin} />
+          ) : (
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="ログイン" className="max-md:min-h-11">
+                  <Link href="/login">
+                    <LogIn aria-hidden />
+                    <span>ログイン</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          )}
+        </SidebarFooter>
+      )}
       <SidebarRail />
+      <Dialog open={renameTarget !== null} onOpenChange={(open) => !open && !renamePending && setRenameTarget(null)}>
+        <DialogContent>
+          <form onSubmit={(e) => void submitRename(e)} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>タイトルを変更</DialogTitle>
+              <DialogDescription>新しいページタイトルを入力してください。他ページからの Wiki リンクも合わせて更新されます。</DialogDescription>
+            </DialogHeader>
+            <Field>
+              <FieldLabel htmlFor="sidebar-rename-title">タイトル</FieldLabel>
+              <Input
+                id="sidebar-rename-title"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                required
+                maxLength={200}
+                autoFocus
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              {renameError && <p className="text-xs text-destructive">{renameError}</p>}
+            </Field>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={renamePending}>
+                  キャンセル
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={renamePending}>
+                {renamePending ? "変更中..." : "変更する"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && !deletePending && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>ページをゴミ箱に移動しますか？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget && `ページ「${deleteTarget.title}」をゴミ箱に移動します。変更履歴も一緒に移り、30 日以内ならゴミ箱から元に戻せます。`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletePending}>キャンセル</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={deletePending} onClick={() => void confirmDelete()}>
+              {deletePending ? "移動中..." : "削除する"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarRoot>
   );
 }

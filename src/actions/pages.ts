@@ -155,3 +155,51 @@ export async function movePageAction(id: number, folderId: number | null): Promi
     throw error;
   }
 }
+
+/** サイドバーの右クリックメニューから、ページのタイトルだけを変更する */
+export async function renamePageAction(id: number, title: string): Promise<{ error?: string; notice?: string }> {
+  const guard = await guardAction("edit");
+  if ("error" in guard) return { error: guard.error };
+  const page = getPage(id);
+  if (!page) return { error: "ページが見つかりません（削除された可能性があります）。" };
+  const trimmed = title.trim();
+  if (trimmed === page.title) return {};
+  try {
+    const { relinkedPages } = updatePage(
+      id,
+      { title, body: page.body, folderId: page.folderId, position: page.position, tags: tagList(id), summary: "タイトルを変更", userId: guard.user.id },
+      page.lockVersion,
+    );
+    revalidatePath("/", "layout");
+    return {
+      notice: relinkedPages
+        ? `タイトルを「${trimmed}」に変更しました。リンクしていた ${relinkedPages} ページのリンクも書き換えました。`
+        : `タイトルを「${trimmed}」に変更しました。`,
+    };
+  } catch (error) {
+    if (error instanceof ValidationError) return { error: error.messages.join("、") };
+    if (error instanceof StaleError) return { error: "ほかの人が同時に更新しました。もう一度試してください。" };
+    if (error instanceof NotFoundError) return { error: "ページが見つかりません（削除された可能性があります）。" };
+    throw error;
+  }
+}
+
+/** サイドバーの右クリックメニューから、ページをゴミ箱へ移す（別ページ閲覧中なら遷移しない） */
+export async function trashPageAction(id: number): Promise<{ error?: string; notice?: string; fallbackHref?: string }> {
+  const guard = await guardAction("edit");
+  if ("error" in guard) return { error: guard.error };
+  const page = getPage(id);
+  if (!page) return { error: "ページが見つかりません（既に削除された可能性があります）。" };
+  try {
+    trashPage(id, guard.user.id);
+    safePurge();
+    revalidatePath("/", "layout");
+    return {
+      notice: `ページ「${page.title}」をゴミ箱に移動しました（${TRASH_RETENTION_DAYS} 日後に完全に削除されます）。`,
+      fallbackHref: page.folderId ? `/folders/${page.folderId}` : "/",
+    };
+  } catch (error) {
+    if (error instanceof NotFoundError) return { error: "ページが見つかりません（既に削除された可能性があります）。" };
+    throw error;
+  }
+}

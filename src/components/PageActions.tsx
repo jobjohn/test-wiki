@@ -15,12 +15,22 @@ import {
 import { ConfirmAction } from "./ConfirmAction";
 
 /** 記事の操作（編集・履歴・ダウンロード・ゴミ箱）を「…」にまとめる */
-export function PageActions({ pageId, title, editable }: { pageId: number; title: string; editable: boolean }) {
+export function PageActions({
+  pageId,
+  title,
+  editable,
+  onEdit,
+}: {
+  pageId: number;
+  title: string;
+  editable: boolean;
+  onEdit?: () => void;
+}) {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <>
-      {editable && (
+      {editable && !onEdit && (
         <Link href={`/pages/${pageId}/edit`} accessKey="e" tabIndex={-1} className="sr-only">
           編集
         </Link>
@@ -32,14 +42,20 @@ export function PageActions({ pageId, title, editable }: { pageId: number; title
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {editable && (
-            <DropdownMenuItem asChild className="max-md:min-h-11">
-              <Link href={`/pages/${pageId}/edit`}>
+          {editable &&
+            (onEdit ? (
+              <DropdownMenuItem className="max-md:min-h-11" onSelect={onEdit}>
                 <Pencil aria-hidden />
                 編集
-              </Link>
-            </DropdownMenuItem>
-          )}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem asChild className="max-md:min-h-11">
+                <Link href={`/pages/${pageId}/edit`}>
+                  <Pencil aria-hidden />
+                  編集
+                </Link>
+              </DropdownMenuItem>
+            ))}
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={`/pages/${pageId}/revisions`}>
               <History aria-hidden />

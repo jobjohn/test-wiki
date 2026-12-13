@@ -110,3 +110,46 @@ test("フォルダにホバーすると作成ボタンが出て、ページや�
   await expect(folderRow.getByRole("link", { name: pageTitle, exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: pageTitle, exact: true })).toBeVisible();
 });
+
+test("サイドバーのページを右クリックしてタイトル変更・編集・削除ができる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  const stamp = Date.now().toString(36);
+  const initialTitle = `右クリック元-${stamp}`;
+  const renamedTitle = `右クリック後-${stamp}`;
+  const sidebar = page.locator("[data-slot=sidebar]");
+
+  await page.goto("/pages/new");
+  await page.locator("#title").fill(initialTitle);
+  await page.locator("#body").fill("右クリックメニューのテスト");
+  await saveAndOpenPage(page);
+  const pageId = new URL(page.url()).pathname.split("/").pop() ?? "";
+
+  // 1. タイトル変更
+  await sidebar.getByRole("link", { name: initialTitle, exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "タイトル変更" }).click();
+  const renameDialog = page.getByRole("dialog");
+  await expect(renameDialog).toBeVisible();
+  await renameDialog.locator("#sidebar-rename-title").fill(renamedTitle);
+  await renameDialog.getByRole("button", { name: "変更する" }).click();
+  await expect(renameDialog).toBeHidden();
+  await expect(sidebar.getByRole("link", { name: renamedTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: renamedTitle })).toBeVisible();
+
+  // 2. 編集
+  await sidebar.getByRole("link", { name: renamedTitle, exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "編集" }).click();
+  await page.waitForURL(new RegExp(`/pages/${pageId}/edit$`));
+  await expect(page.locator("#title")).toHaveValue(renamedTitle);
+
+  // 3. 削除（閲覧中のページを削除するとトップへ戻る）
+  await page.goto(`/pages/${pageId}`);
+  await sidebar.getByRole("link", { name: renamedTitle, exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  const deleteDialog = page.getByRole("alertdialog");
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog.getByRole("button", { name: "削除する" }).click();
+  await expect(deleteDialog).toBeHidden();
+  await page.waitForURL(/\/$/);
+  await expect(sidebar.getByRole("link", { name: renamedTitle, exact: true })).toHaveCount(0);
+});

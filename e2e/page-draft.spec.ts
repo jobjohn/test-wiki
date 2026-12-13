@@ -89,14 +89,21 @@ test.describe("編集のローカル下書き", () => {
     await page.getByRole("button", { name: "保存" }).click();
     await page.locator("#summary").fill("要約だけ変えた");
     await page.keyboard.press("Escape");
-    let confirmed = false;
-    page.once("dialog", async (dialog) => {
-      confirmed = true;
-      expect(dialog.message()).toContain("保存していない変更");
+
+    // ブラウザ標準の confirm ではなく、独自の AlertDialog が開く
+    let nativeDialog = false;
+    page.on("dialog", async (dialog) => {
+      nativeDialog = true;
       await dialog.dismiss();
     });
     await page.getByRole("link", { name: "キャンセル" }).click();
-    expect(confirmed).toBe(true);
+    const leaveDialog = page.getByRole("alertdialog");
+    await expect(leaveDialog).toBeVisible();
+    await expect(leaveDialog).toContainText("保存していない変更");
+    expect(nativeDialog).toBe(false);
+
+    await leaveDialog.getByRole("button", { name: "編集を続ける" }).click();
+    await expect(leaveDialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/pages/${id}/edit$`));
 
     await page.evaluate(() => {
@@ -105,6 +112,13 @@ test.describe("編集のローカル下書き", () => {
     });
     const raw = await page.evaluate((pageId) => localStorage.getItem(`test-wiki:page-draft:${pageId}`), id);
     expect(raw).toContain("要約だけ変えた");
+
+    // 「ページを離れる」を選ぶと遷移できる
+    await page.getByRole("link", { name: "キャンセル" }).click();
+    await expect(leaveDialog).toBeVisible();
+    await leaveDialog.getByRole("button", { name: "ページを離れる" }).click();
+    await page.waitForURL(new RegExp(`/pages/${id}$`));
+    expect(nativeDialog).toBe(false);
   });
 
   test("Ctrl+S も保存ボタンと同じくダイアログを通り、ページ遷移せずに続けて編集・再保存できる", async ({ page }) => {
@@ -133,14 +147,9 @@ test.describe("編集のローカル下書き", () => {
     await expect(page).toHaveURL(/\/pages\/new$/);
 
     // 保存直後は未保存扱いにならず、離脱確認なしで保存済みページへ移れる
-    let confirmed = false;
-    page.once("dialog", async (d) => {
-      confirmed = true;
-      await d.dismiss();
-    });
     await page.getByRole("link", { name: "キャンセル" }).click();
     await page.waitForURL(/\/pages\/\d+$/);
-    expect(confirmed).toBe(false);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.getByText("2 回目の本文")).toBeVisible();
     const id = new URL(page.url()).pathname.split("/").pop() ?? "";
 

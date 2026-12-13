@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { cn } from "@/lib/utils";
 
 export interface TagGraphData {
   nodes: { id: string; label: string; kind: "page" | "tag"; href: string }[];
@@ -31,7 +32,7 @@ function labelSprite(text: string, color: string): THREE.Sprite {
 }
 
 /** ページとタグのつながりを、three.js の 3D 空間に力学モデルで並べて表示する。ドラッグで回転、ホイールで拡大、クリックで開く */
-export function TagGraph({ data }: { data: TagGraphData }) {
+export function TagGraph({ data, className }: { data: TagGraphData; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -150,6 +151,7 @@ export function TagGraph({ data }: { data: TagGraphData }) {
     renderer.domElement.addEventListener("pointermove", onMove);
 
     const resize = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) return;
       camera.aspect = el.clientWidth / el.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(el.clientWidth, el.clientHeight);
@@ -179,8 +181,8 @@ export function TagGraph({ data }: { data: TagGraphData }) {
     <div
       ref={ref}
       role="img"
-      aria-label={`ページとタグのつながりの 3D グラフ（${data.nodes.length} 個）。下のタグ一覧からも開けます`}
-      className="h-[60vh] min-h-80 w-full touch-none overflow-hidden rounded-xl border bg-card text-foreground"
+      aria-label={`ページとタグのつながりの 3D グラフ（${data.nodes.length} 個）。タグ一覧からも開けます`}
+      className={cn("h-[60vh] min-h-80 w-full touch-none overflow-hidden rounded-xl border bg-card text-foreground", className)}
     />
   );
 }
