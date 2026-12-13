@@ -172,13 +172,20 @@ test.describe.serial("スモークテスト", () => {
     await expect(tabNav.getByRole("link", { name: "一般" })).toHaveAttribute("aria-current", "page");
     await expect(tabNav.getByRole("link", { name: "管理者" })).toBeVisible();
     await expect(tabNav.getByRole("link", { name: "アカウント" })).toBeVisible();
+    const generalBox = (await tabNav.boundingBox())!;
 
     await tabNav.getByRole("link", { name: "管理者" }).click();
     await expect(page).toHaveURL(/\/users$/);
     await expect(page.getByRole("heading", { level: 2, name: "ユーザー管理" })).toBeVisible();
+    const adminBox = (await tabNav.boundingBox())!;
+    expect(Math.round(adminBox.y)).toBe(Math.round(generalBox.y));
+    expect(Math.round(adminBox.height)).toBe(Math.round(generalBox.height));
 
     await tabNav.getByRole("link", { name: "アカウント" }).click();
     await expect(page).toHaveURL(/\/account$/);
+    const accountBox = (await tabNav.boundingBox())!;
+    expect(Math.round(accountBox.y)).toBe(Math.round(generalBox.y));
+    expect(Math.round(accountBox.height)).toBe(Math.round(generalBox.height));
     await expect(page.getByText("アクセストークン発行・管理")).toBeVisible();
     await expect(page.getByText("MCP の設定方法")).toBeVisible();
     await expect(page.getByRole("tab", { name: "Streamable HTTP" })).toBeVisible();

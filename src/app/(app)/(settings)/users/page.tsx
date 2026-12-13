@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteUserAction } from "@/actions/users";
 import { ConfirmAction } from "@/components/ConfirmAction";
-import { SettingsTabs } from "@/components/SettingsTabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,8 +22,6 @@ export default async function UsersPage() {
 
   return (
     <div className="grid gap-5">
-      <SettingsTabs active="admin" isAdmin />
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">ユーザー管理</h2>

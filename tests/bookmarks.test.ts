@@ -9,9 +9,11 @@ import {
   listBookmarks,
   listBookmarkRevisions,
   listBookmarkTags,
+  listCrawledLinks,
   restoreBookmarkRevision,
   updateBookmark,
 } from "@/lib/bookmarks";
+import { extractMarkdownLinks } from "@/lib/markdown-links";
 import { NotFoundError, StaleError, ValidationError } from "@/lib/errors";
 import { createPage, deletePage, findTagByName, listTagNames, tagList, updatePage } from "@/lib/pages";
 import { createUser, deleteUser } from "@/lib/users";
@@ -287,5 +289,65 @@ describe("リンクの変更履歴", () => {
     const id = createBookmark(input({ url: "https://rev.example.com/del" }));
     deleteBookmark(id);
     expect(listBookmarkRevisions(id)).toEqual([]);
+  });
+});
+
+describe("Markdown リンクのクロール", () => {
+  it("通常リンク・参照リンク・自動リンクを抽出し、コード・画像・相対パス・front matter は除く", () => {
+    const md = [
+      "---",
+      'source: "https://frontmatter.example.com/"',
+      "---",
+      "[Next.js 公式](https://nextjs.org/docs) と [参照リンク][ref] と <https://auto.example.com/guide>",
+      "裸の URL https://bare.example.com/a?utm_source=x も拾う。",
+      "同じ URL のラベル付き [ベア詳細](https://bare.example.com/a/) はラベルを優先する。",
+      "![画像](https://img.example.com/pic.png) と [相対](/pages/1) と [メール](mailto:a@example.com)",
+      "`https://inline-code.example.com/`",
+      "```",
+      "[コード内](https://fenced-code.example.com/)",
+      "```",
+      "",
+      "[ref]: https://ref.example.com/doc",
+    ].join("\n");
+
+    const links = extractMarkdownLinks(md);
+    expect(links.map((l) => [l.normalizedUrl, l.label])).toEqual([
+      ["https://nextjs.org/docs", "Next.js 公式"],
+      ["https://ref.example.com/doc", "参照リンク"],
+      ["https://auto.example.com/guide", ""],
+      ["https://bare.example.com/a", "ベア詳細"],
+    ]);
+  });
+
+  it("全ページからクロールして集約し、登録済みリンクと重複する URL は除外、検索・タグ・並び替えができる", () => {
+    createBookmark(input({ url: "https://already.example.com/registered", title: "登録済み" }));
+    const p1 = createPage({
+      title: "フロントエンド設計",
+      body: "[Next.js ドキュメント](https://crawl-next.example.com/docs) と [登録済み](https://already.example.com/registered/)",
+      folderId: null,
+      position: 0,
+      tags: "開発, フロント",
+      userId: null,
+    });
+    const p2 = createPage({
+      title: "開発メモ",
+      body: "参考: https://crawl-next.example.com/docs?utm_medium=wiki と [SQLite](https://crawl-sqlite.example.com/)",
+      folderId: null,
+      position: 1,
+      tags: "DB",
+      userId: null,
+    });
+
+    const all = listCrawledLinks();
+    expect(all.links.map((l) => l.normalizedUrl)).not.toContain("https://already.example.com/registered");
+    const nextLink = all.links.find((l) => l.normalizedUrl === "https://crawl-next.example.com/docs")!;
+    expect(nextLink.title).toBe("Next.js ドキュメント");
+    expect(nextLink.pages.map((p) => p.id).sort()).toEqual([p1, p2].sort());
+    expect(nextLink.tags.map((t) => t.name).sort()).toEqual(["DB", "フロント", "開発"]);
+
+    // キーワード・タグ・タイトル順で絞り込みできる
+    expect(listCrawledLinks({ query: "SQLite" }).links.map((l) => l.title)).toEqual(["SQLite"]);
+    expect(listCrawledLinks({ tag: "フロント" }).links.map((l) => l.title)).toEqual(["Next.js ドキュメント"]);
+    expect(listCrawledLinks({ tag: "DB", sort: "title" }).links.map((l) => l.title)).toEqual(["Next.js ドキュメント", "SQLite"]);
   });
 });

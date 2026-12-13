@@ -2,7 +2,7 @@
 
 import { ChevronDown, FileText, Folder, Layers, Tag, Tags as TagsIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { TagGraph, type TagGraphData } from "@/components/TagGraph";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,35 @@ export interface TagExplorerGroup {
   graph: TagGraphData;
 }
 
+const STORAGE_KEY = "wiki:tags:last-folder";
+const storageListeners = new Set<() => void>();
+
+function subscribeStorage(listener: () => void) {
+  storageListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    storageListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readStoredFolder(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredFolder(key: string) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, key);
+  } catch {
+    /* プライベートブラウジングなど localStorage が使えない環境は無視 */
+  }
+  for (const listener of storageListeners) listener();
+}
+
 const keyOfGroup = (folderId: number | null) => (folderId === null ? "root" : String(folderId));
 const tagLink = (tagName: string, folderId: number | null) => `${tagHref(tagName)}?folder=${keyOfGroup(folderId)}`;
 
@@ -38,19 +67,31 @@ export function TagExplorer({
   allGraph: TagGraphData;
   initialFolder?: string;
 }) {
-  const defaultKey = (() => {
-    if (initialFolder === "all" && groups.length > 1) return "all";
-    if (initialFolder && groups.some((g) => keyOfGroup(g.folderId) === initialFolder)) return initialFolder;
-    return groups.length ? keyOfGroup(groups[0].folderId) : "all";
-  })();
+  const isValidKey = (key: string | null | undefined): key is string =>
+    !!key && ((key === "all" && groups.length > 1) || groups.some((g) => keyOfGroup(g.folderId) === key));
 
-  const [selected, setSelected] = useState<string>(defaultKey);
+  const stored = useSyncExternalStore(subscribeStorage, readStoredFolder, () => null);
+  const [picked, setPicked] = useState<string | null>(() => (isValidKey(initialFolder) ? initialFolder : null));
+
+  // URL クエリ（?folder=...）で明示的に開いた場合も最後に開いたルートフォルダとして記憶する
+  useEffect(() => {
+    if (!initialFolder) return;
+    const valid = (initialFolder === "all" && groups.length > 1) || groups.some((g) => keyOfGroup(g.folderId) === initialFolder);
+    if (valid) writeStoredFolder(initialFolder);
+  }, [initialFolder, groups]);
+
+  const selected =
+    (isValidKey(picked) ? picked : null) ??
+    (isValidKey(stored) ? stored : null) ??
+    (groups.length ? keyOfGroup(groups[0].folderId) : "all");
+
   const activeGroup = selected === "all" ? null : (groups.find((g) => keyOfGroup(g.folderId) === selected) ?? groups[0] ?? null);
   const activeGraph = activeGroup ? activeGroup.graph : allGraph;
   const ActiveIcon = activeGroup ? (activeGroup.folderId === null ? FileText : Folder) : Layers;
 
   const select = (key: string) => {
-    setSelected(key);
+    setPicked(key);
+    writeStoredFolder(key);
     const url = new URL(window.location.href);
     url.searchParams.set("folder", key);
     window.history.replaceState(null, "", url.pathname + url.search);
@@ -65,12 +106,7 @@ export function TagExplorer({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="pointer-events-auto bg-background/80 shadow-xs backdrop-blur-sm"
-            >
+            <Button type="button" variant="outline" size="sm" className="pointer-events-auto bg-background/80 shadow-xs backdrop-blur-sm">
               <span className="sr-only">ルートフォルダ: </span>
               <ActiveIcon aria-hidden />
               <span className="max-w-44 truncate">{activeGroup ? activeGroup.folderName : "すべて"}</span>

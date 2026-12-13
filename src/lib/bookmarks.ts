@@ -1,15 +1,17 @@
 import { all, get, run, transaction } from "./db";
 import { NotFoundError, StaleError, ValidationError } from "./errors";
-import { deleteUnusedTags, ensureTag, type Tag } from "./pages";
+import { deleteUnusedTags, ensureTag, tagsForPages, type Tag } from "./pages";
 import {
   BOOKMARK_DESCRIPTION_MAX_LENGTH,
   BOOKMARK_TAGS_MAX,
   BOOKMARK_TITLE_MAX_LENGTH,
   type BookmarkSort,
+  displayDomain,
   isValidFavicon,
   normalizeUrl,
   parseHttpUrl,
 } from "./bookmark-utils";
+import { extractMarkdownLinks } from "./markdown-links";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
 
 export interface Bookmark {
@@ -141,6 +143,108 @@ export const listBookmarkTags = (): (Tag & { count: number })[] =>
     `SELECT t.id, t.name, COUNT(bt.bookmark_id) AS count FROM tags t JOIN bookmark_taggings bt ON bt.tag_id = t.id
      GROUP BY t.id ORDER BY t.name_key`,
   ).map(({ id, name, count }) => ({ id, name, count }));
+
+export interface CrawledLink {
+  url: string;
+  normalizedUrl: string;
+  title: string;
+  pages: { id: number; title: string }[];
+  tags: Tag[];
+  updatedAt: string;
+}
+
+/**
+ * 全 Wiki ページの Markdown 本文から外部リンクをクロールして一覧化する。
+ * すでにリンク集へ手動登録済みの URL（正規化後が一致するもの）は重複させない。
+ */
+export function listCrawledLinks({
+  query = "",
+  tag = "",
+  sort = "new",
+}: {
+  query?: string;
+  tag?: string;
+  sort?: BookmarkSort;
+} = {}): { links: CrawledLink[]; totalAll: number; tags: Tag[] } {
+  const registered = new Set(all<{ normalized_url: string }>("SELECT normalized_url FROM bookmarks").map((r) => r.normalized_url));
+  const pages = all<{ id: number; title: string; body: string; updated_at: string }>(
+    "SELECT id, title, body, updated_at FROM pages WHERE body LIKE '%http://%' OR body LIKE '%https://%' ORDER BY updated_at DESC, id DESC",
+  );
+  if (!pages.length) return { links: [], totalAll: 0, tags: [] };
+
+  const pageTags = tagsForPages(pages.map((p) => p.id));
+  const byUrl = new Map<
+    string,
+    {
+      url: string;
+      normalizedUrl: string;
+      label: string;
+      pages: { id: number; title: string }[];
+      tagMap: Map<number, Tag>;
+      updatedAt: string;
+    }
+  >();
+
+  for (const page of pages) {
+    const extracted = extractMarkdownLinks(page.body);
+    if (!extracted.length) continue;
+    const pTags = pageTags.get(page.id) ?? [];
+    for (const link of extracted) {
+      if (registered.has(link.normalizedUrl)) continue;
+      let entry = byUrl.get(link.normalizedUrl);
+      if (!entry) {
+        entry = {
+          url: link.url,
+          normalizedUrl: link.normalizedUrl,
+          label: link.label,
+          pages: [],
+          tagMap: new Map(),
+          updatedAt: page.updated_at,
+        };
+        byUrl.set(link.normalizedUrl, entry);
+      } else {
+        if (!entry.label && link.label) entry.label = link.label;
+        if (page.updated_at > entry.updatedAt) entry.updatedAt = page.updated_at;
+      }
+      if (!entry.pages.some((p) => p.id === page.id)) entry.pages.push({ id: page.id, title: page.title });
+      for (const t of pTags) entry.tagMap.set(t.id, t);
+    }
+  }
+
+  const allLinks: CrawledLink[] = [...byUrl.values()].map((entry) => ({
+    url: entry.url,
+    normalizedUrl: entry.normalizedUrl,
+    title: entry.label || displayDomain(entry.url),
+    pages: entry.pages,
+    tags: [...entry.tagMap.values()].sort((a, b) => keyOf(a.name).localeCompare(keyOf(b.name))),
+    updatedAt: entry.updatedAt,
+  }));
+
+  const allTagMap = new Map<number, Tag>();
+  for (const link of allLinks) for (const t of link.tags) allTagMap.set(t.id, t);
+  const availableTags = [...allTagMap.values()].sort((a, b) => keyOf(a.name).localeCompare(keyOf(b.name)));
+
+  const terms = query
+    .split(/[\s　]+/)
+    .filter(Boolean)
+    .slice(0, 10)
+    .map(keyOf);
+  const tagKey = tag.trim() ? keyOf(tag) : "";
+
+  const filtered = allLinks.filter((link) => {
+    if (tagKey && !link.tags.some((t) => keyOf(t.name) === tagKey)) return false;
+    if (!terms.length) return true;
+    const haystack = keyOf(`${link.title} ${link.url} ${link.pages.map((p) => p.title).join(" ")}`);
+    return terms.every((term) => haystack.includes(term));
+  });
+
+  filtered.sort((a, b) => {
+    if (sort === "title") return keyOf(a.title).localeCompare(keyOf(b.title)) || a.url.localeCompare(b.url);
+    return b.updatedAt.localeCompare(a.updatedAt) || keyOf(a.title).localeCompare(keyOf(b.title));
+  });
+
+  return { links: filtered, totalAll: allLinks.length, tags: availableTags };
+}
 
 // ---- 作成・更新・削除 ----
 

@@ -1,5 +1,8 @@
+"use client";
+
 import { Settings as SettingsIcon, ShieldUser, User as UserIcon } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { PageTitle } from "@/components/PageTitle";
 import { cn } from "@/lib/utils";
 
@@ -11,21 +14,30 @@ const TABS: { id: SettingsTab; href: string; label: string; icon: typeof Setting
   { id: "account", href: "/account", label: "アカウント", icon: UserIcon },
 ];
 
+function tabFromPath(pathname: string): SettingsTab {
+  if (pathname.startsWith("/users")) return "admin";
+  if (pathname.startsWith("/account")) return "account";
+  return "general";
+}
+
 /** 設定画面の共通ヘッダー。一般・管理者・アカウントの各設定をタブで切り替える */
-export function SettingsTabs({ active, isAdmin }: { active: SettingsTab; isAdmin: boolean }) {
+export function SettingsTabs({ active, isAdmin }: { active?: SettingsTab; isAdmin: boolean }) {
+  const pathname = usePathname();
+  const current = active ?? tabFromPath(pathname);
   const visible = TABS.filter((tab) => isAdmin || !tab.adminOnly);
 
   return (
-    <div className="grid gap-3">
+    <div className="grid shrink-0 gap-3">
       <PageTitle icon={SettingsIcon}>設定</PageTitle>
       <nav aria-label="設定の切り替え">
         <div className="inline-flex h-9 w-fit items-center rounded-lg bg-muted p-[3px] text-muted-foreground">
           {visible.map(({ id, href, label, icon: Icon }) => {
-            const isActive = id === active;
+            const isActive = id === current;
             return (
               <Link
                 key={id}
                 href={href}
+                scroll={false}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&_svg]:size-4 [&_svg]:shrink-0",

@@ -261,7 +261,7 @@ export function Sidebar({
     const startFolder = folderId ?? tree?.pages.find((p) => p.id === pageId)?.folderId ?? null;
     const ancestors: number[] = [];
     for (let id = startFolder, guard = 0; id !== null && guard < 100; id = parentOf.get(id) ?? null, guard++) ancestors.push(id);
-    return { pageId, folderId, ancestors };
+    return { pageId, folderId, activeFolderId: startFolder, ancestors };
   }, [currentPageId, currentFolderId, tree, parentOf]);
 
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(current.ancestors));
@@ -351,31 +351,12 @@ export function Sidebar({
         return (
           <Collapsible key={`f${folder.id}`} asChild open={open} onOpenChange={(value) => setOpen(folder.id, value)}>
             <SidebarMenuItem {...dropProps(folder.id)} className="rounded-md data-drop-target:bg-sidebar-accent data-drop-target:ring-2 data-drop-target:ring-sidebar-ring">
-              <SidebarMenuButton
-                asChild
-                isActive={active}
-                className={canEdit ? "max-md:pr-[8.5rem] md:group-focus-within/menu-item:pr-18 md:group-hover/menu-item:pr-18" : undefined}
-              >
+              <SidebarMenuButton asChild isActive={active}>
                 <Link href={`/folders/${folder.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "folder", id: folder.id })}>
                   {open ? <FolderOpen aria-hidden /> : <Folder aria-hidden />}
                   <span>{folder.name}</span>
                 </Link>
               </SidebarMenuButton>
-              {/* フォルダの中に作るボタンは、ホバー（キーボードではフォーカス）したときだけ出す */}
-              {canEdit && (
-                <>
-                  <SidebarMenuAction asChild showOnHover className={`max-md:right-22 md:right-12 ${PRESS}`}>
-                    <Link href={`/folders/new?parent_id=${folder.id}`} aria-label={`${folder.name}にフォルダを作成`} title="フォルダを作成">
-                      <FolderPlus aria-hidden />
-                    </Link>
-                  </SidebarMenuAction>
-                  <SidebarMenuAction asChild showOnHover className={`max-md:right-11 md:right-6.5 ${PRESS}`}>
-                    <Link href={`/pages/new?folder_id=${folder.id}`} aria-label={`${folder.name}にページを作成`} title="ページを作成">
-                      <FilePlus aria-hidden />
-                    </Link>
-                  </SidebarMenuAction>
-                </>
-              )}
               <CollapsibleTrigger asChild>
                 <SidebarMenuAction className="data-[state=open]:rotate-90" aria-label={`${folder.name}を${open ? "閉じる" : "開く"}`}>
                   <ChevronRight aria-hidden />
@@ -490,30 +471,35 @@ export function Sidebar({
           {...dropProps(null)}
         >
           <SidebarGroupLabel>ページ</SidebarGroupLabel>
-          {canEdit && (
-            <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <SidebarGroupAction asChild className={`max-md:right-14 md:right-10 ${PRESS}`}>
-                    <Link href="/folders/new" aria-label="新しいフォルダ">
-                      <FolderPlus aria-hidden />
-                    </Link>
-                  </SidebarGroupAction>
-                </TooltipTrigger>
-                <TooltipContent>新しいフォルダ</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <SidebarGroupAction asChild className={PRESS}>
-                    <Link href="/pages/new" aria-label="新しいページ">
-                      <FilePlus aria-hidden />
-                    </Link>
-                  </SidebarGroupAction>
-                </TooltipTrigger>
-                <TooltipContent>新しいページ</TooltipContent>
-              </Tooltip>
-            </>
-          )}
+          {canEdit && (() => {
+            const activeFolderName = current.activeFolderId !== null ? tree?.folders.find((f) => f.id === current.activeFolderId)?.name : null;
+            const newFolderHref = current.activeFolderId !== null ? `/folders/new?parent_id=${current.activeFolderId}` : "/folders/new";
+            const newPageHref = current.activeFolderId !== null ? `/pages/new?folder_id=${current.activeFolderId}` : "/pages/new";
+            return (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <SidebarGroupAction asChild className={`max-md:right-14 md:right-10 ${PRESS}`}>
+                      <Link href={newFolderHref} aria-label="新しいフォルダ">
+                        <FolderPlus aria-hidden />
+                      </Link>
+                    </SidebarGroupAction>
+                  </TooltipTrigger>
+                  <TooltipContent>{activeFolderName ? `「${activeFolderName}」に新しいフォルダ` : "新しいフォルダ"}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <SidebarGroupAction asChild className={PRESS}>
+                      <Link href={newPageHref} aria-label="新しいページ">
+                        <FilePlus aria-hidden />
+                      </Link>
+                    </SidebarGroupAction>
+                  </TooltipTrigger>
+                  <TooltipContent>{activeFolderName ? `「${activeFolderName}」に新しいページ` : "新しいページ"}</TooltipContent>
+                </Tooltip>
+              </>
+            );
+          })()}
           <SidebarGroupContent>
             {hasContent ? (
               <SidebarMenu>{renderItems(null)}</SidebarMenu>

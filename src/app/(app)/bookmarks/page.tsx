@@ -1,9 +1,10 @@
-import { Bookmark, Plus, SearchX } from "lucide-react";
+import { Bookmark, FileText, Plus, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookmarkDialog } from "@/components/BookmarkDialog";
 import { BookmarkFilters } from "@/components/BookmarkFilters";
 import { BookmarkList } from "@/components/BookmarkList";
+import { CrawledLinkList } from "@/components/CrawledLinkList";
 import { PageTitle } from "@/components/PageTitle";
 import { Pagination } from "@/components/Pagination";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { requireUser } from "@/lib/access";
 import { isBookmarkSort } from "@/lib/bookmark-utils";
-import { countBookmarks, listBookmarks, listBookmarkTags } from "@/lib/bookmarks";
+import { countBookmarks, listBookmarks, listBookmarkTags, listCrawledLinks } from "@/lib/bookmarks";
 import { listTagNames } from "@/lib/pages";
 import { first } from "@/lib/params";
+import { keyOf } from "@/lib/text";
 import { canEdit } from "@/lib/users";
 
 export const metadata: Metadata = { title: "リンク集" };
@@ -30,10 +32,19 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
   const pageNumber = Math.max(Number.parseInt(first(query.page), 10) || 1, 1);
 
   const { bookmarks, total } = listBookmarks({ query: q, tag, sort, limit: PER_PAGE, offset: (pageNumber - 1) * PER_PAGE });
+  const crawled = listCrawledLinks({ query: q, tag, sort });
   const filtered = !!(q || tag);
-  const hasAny = filtered ? countBookmarks() > 0 : total > 0;
+  const registeredTotalAll = filtered ? countBookmarks() : total;
+  const hasAny = registeredTotalAll > 0 || crawled.totalAll > 0;
+  const hasResults = bookmarks.length > 0 || crawled.links.length > 0;
   const editable = canEdit(user);
   const tagSuggestions = listTagNames();
+
+  // 絞り込み用タグは、登録済みリンクとページ内リンクの両方から重複なく集める
+  const filterTagMap = new Map<number, { id: number; name: string }>();
+  for (const t of listBookmarkTags()) filterTagMap.set(t.id, { id: t.id, name: t.name });
+  for (const t of crawled.tags) filterTagMap.set(t.id, { id: t.id, name: t.name });
+  const filterTags = [...filterTagMap.values()].sort((a, b) => keyOf(a.name).localeCompare(keyOf(b.name)));
 
   const params: Record<string, string> = {};
   if (q) params.q = q;
@@ -58,7 +69,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="grid gap-1">
           <PageTitle icon={Bookmark}>リンク集</PageTitle>
-          <p className="text-sm text-muted-foreground">チームで共有するWebサイト・技術資料を管理します</p>
+          <p className="text-sm text-muted-foreground">チームで共有するWebサイト・技術資料と、ページ内の外部リンクをまとめて表示します</p>
         </div>
         {editable && hasAny && addButton}
       </header>
@@ -70,21 +81,51 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
               <Bookmark aria-hidden />
             </EmptyMedia>
             <EmptyTitle>リンクがありません</EmptyTitle>
-            <EmptyDescription>チームで使うリンクを登録しましょう</EmptyDescription>
+            <EmptyDescription>リンクを登録するか、Wiki ページに Markdown リンクを記載するとここに表示されます</EmptyDescription>
           </EmptyHeader>
           {editable && <EmptyContent>{addButton}</EmptyContent>}
         </Empty>
       ) : (
-        <BookmarkFilters q={q} tag={tag} sort={sort} tags={listBookmarkTags()}>
-          {bookmarks.length ? (
-            <div className="grid gap-2">
-              <p className="text-sm text-muted-foreground">{filtered ? `${total} 件が一致しました` : `${total} 件`}</p>
-              <Card className="py-2">
-                <CardContent className="px-4">
-                  <BookmarkList bookmarks={bookmarks} tagSuggestions={tagSuggestions} returnTo={returnTo} editable={editable} />
-                </CardContent>
-              </Card>
-              <Pagination basePath="/bookmarks" params={params} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
+        <BookmarkFilters q={q} tag={tag} sort={sort} tags={filterTags}>
+          {hasResults ? (
+            <div className="grid gap-6">
+              {bookmarks.length > 0 && (
+                <section className="grid gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                      <Bookmark className="size-4 text-muted-foreground" aria-hidden />
+                      登録済みリンク
+                      <span className="font-normal text-muted-foreground">（{filtered ? `${total} 件一致` : `${total} 件`}）</span>
+                    </h2>
+                  </div>
+                  <Card className="py-2">
+                    <CardContent className="px-4">
+                      <BookmarkList bookmarks={bookmarks} tagSuggestions={tagSuggestions} returnTo={returnTo} editable={editable} />
+                    </CardContent>
+                  </Card>
+                  <Pagination basePath="/bookmarks" params={params} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
+                </section>
+              )}
+
+              {crawled.links.length > 0 && (
+                <section className="grid gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                      <FileText className="size-4 text-muted-foreground" aria-hidden />
+                      ページ内のリンク
+                      <span className="font-normal text-muted-foreground">
+                        （{filtered ? `${crawled.links.length} 件一致` : `${crawled.links.length} 件`}）
+                      </span>
+                    </h2>
+                    <span className="text-xs text-muted-foreground">Markdown ページに記載された外部リンクを自動収集しています</span>
+                  </div>
+                  <Card className="py-2">
+                    <CardContent className="px-4">
+                      <CrawledLinkList links={crawled.links} tagSuggestions={tagSuggestions} editable={editable} />
+                    </CardContent>
+                  </Card>
+                </section>
+              )}
             </div>
           ) : (
             <Empty>
