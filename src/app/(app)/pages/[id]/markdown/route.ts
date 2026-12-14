@@ -1,5 +1,6 @@
 import { canAccessRoute } from "@/lib/access";
 import { getPage } from "@/lib/pages";
+import { encodeRfc5987 } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return new Response(page.body, {
     headers: {
       "Content-Type": "text/markdown; charset=utf-8",
-      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(`${page.title}.md`)}`,
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeRfc5987(`${page.title}.md`)}`,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },

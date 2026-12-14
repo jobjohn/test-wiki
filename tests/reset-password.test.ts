@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { authenticate, createUser, enableMfa, findUserByEmail, getUser } from "@/lib/users";
@@ -56,5 +59,22 @@ describe("復旧用スクリプト reset-password", () => {
     run("disabled-user@example.com", "password456", "--activate");
     expect(getUser(id)?.status).toBe("active");
     expect(authenticate("disabled-user@example.com", "password456")).toMatchObject({ user: { id } });
+  });
+
+  it("存在しないデータベースパスを指定したときは空のファイルを作らずに失敗する", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-reset-missing-"));
+    const missingDb = path.join(tmpDir, "missing.sqlite3");
+    try {
+      expect(() =>
+        execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "scripts/reset-password.mjs", "admin@example.com", "password123"], {
+          env: { ...process.env, WIKI_DB_PATH: missingDb },
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+      ).toThrow();
+      expect(fs.existsSync(missingDb)).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

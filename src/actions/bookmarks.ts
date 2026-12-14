@@ -40,6 +40,7 @@ export async function saveBookmarkAction(_prev: FormState, data: FormData): Prom
     // 通知は画面共通の仕組み（フラッシュ）で出す。最初の 1 件の登録で空の表示が一覧に替わり、ダイアログが消えても通知が残るように
     await setFlash("notice", notice);
     revalidatePath("/bookmarks", "layout");
+    revalidatePath("/tags");
     return { notice };
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages, values: values(data, FIELDS) };
@@ -67,6 +68,8 @@ export async function deleteBookmarkAction(id: number, returnTo: string) {
     trashBookmark(id, guard.user.id);
     safePurge();
     revalidatePath("/bookmarks", "layout");
+    revalidatePath("/tags");
+    revalidatePath("/trash");
     await setFlash("notice", `リンク「${bookmark?.title ?? ""}」をゴミ箱に移動しました（${TRASH_RETENTION_DAYS} 日後に完全に削除されます）。`);
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error;
@@ -88,6 +91,7 @@ export async function restoreBookmarkRevisionAction(bookmarkId: number, number: 
   try {
     const changed = restoreBookmarkRevision(bookmarkId, number, guard.user.id);
     revalidatePath("/bookmarks", "layout");
+    revalidatePath("/tags");
     await setFlash("notice", changed ? `第${number}版の内容に復元しました。` : `第${number}版は、すでに現在と同じ内容です。`);
   } catch (error) {
     if (error instanceof ValidationError) await setFlash("alert", `復元できませんでした: ${error.messages.join("、")}`);

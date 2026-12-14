@@ -118,6 +118,11 @@ describe("ファイルの URL", () => {
     expect(a.accessKey).not.toBe(b.accessKey);
     expect(uploadPath(a)).toBe(`/files/k/${a.accessKey}/${encodeURIComponent("画像 1.png")}`);
     expect(uploadMarkdown(a)).toBe(`![画像 1.png](${uploadPath(a)})`);
+
+    // 括弧を含むファイル名でも Markdown のリンク構文が途中で切れないようエンコードされる
+    const paren = await storeUpload(new File(["p"], "screen (1).png", { type: "image/png" }), null);
+    expect(uploadPath(paren)).toBe(`/files/k/${paren.accessKey}/screen%20%281%29.png`);
+    expect(uploadMarkdown(paren)).toBe(`![screen (1).png](/files/k/${paren.accessKey}/screen%20%281%29.png)`);
     expect(getUploadByAccessKey(a.accessKey!)?.id).toBe(a.id);
   });
 

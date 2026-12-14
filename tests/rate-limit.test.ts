@@ -88,4 +88,22 @@ describe("ログイン試行の制限", () => {
     resetAttempts(longKey);
     for (let i = 0; i < 20; i++) resetAttempts(`short-trigger-${i}`);
   });
+
+  it("別の名前空間を大量に埋めても既存キーや他名前空間の制限を追い出さない", () => {
+    const start = 3_000_000_000;
+    const victimKey = "mfa:victim-user";
+    expect(allowAttempt(victimKey, 1, 10 * 60_000, start)).toBe(true);
+    expect(allowAttempt(victimKey, 1, 10 * 60_000, start + 1)).toBe(false);
+
+    // 別名前空間（login-user）を上限まで埋める
+    for (let i = 0; i < 5000; i++) expect(allowAttempt(`login-user:flood-${i}@example.com`, 1, 10 * 60_000, start + 2)).toBe(true);
+    // 同じ名前空間で上限を超えた新規キーはフェイルクローズで拒否され、既存キーも追い出されない
+    expect(allowAttempt("login-user:overflow@example.com", 1, 10 * 60_000, start + 3)).toBe(false);
+    expect(allowAttempt("login-user:flood-0@example.com", 1, 10 * 60_000, start + 4)).toBe(false);
+    // 他名前空間（mfa）の制限も影響を受けない
+    expect(allowAttempt(victimKey, 1, 10 * 60_000, start + 5)).toBe(false);
+
+    resetAttempts(victimKey);
+    for (let i = 0; i < 5000; i++) resetAttempts(`login-user:flood-${i}@example.com`);
+  });
 });

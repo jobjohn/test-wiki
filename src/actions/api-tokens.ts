@@ -35,6 +35,7 @@ export async function revokeApiTokenAction(tokenId: number): Promise<void> {
     redirect("/account");
   }
   const ok = Number.isInteger(tokenId) && revokeApiToken(guard.user.id, tokenId);
+  if (ok) revalidatePath("/account");
   await setFlash("notice", ok ? "アクセストークンを取り消しました。" : "トークンが見つかりません。");
   redirect("/account");
 }

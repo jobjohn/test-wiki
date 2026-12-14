@@ -7,7 +7,7 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { all, get, run } from "./db";
 import { dataDir } from "./env";
 import { ValidationError } from "./errors";
-import { now } from "./text";
+import { encodeRfc5987, now } from "./text";
 import { newUploadAccessKey } from "./upload-keys";
 
 export const MAX_UPLOAD_SIZE = 20 * 1024 * 1024;
@@ -122,7 +122,7 @@ export function listUploads({ filter = "all", limit = 50, offset = 0 }: { filter
  * 以前の番号の形（/files/<id>/<名前>）も、既にページへ貼られたリンクを壊さないよう引き続き使える。
  */
 export function uploadPath(upload: Upload): string {
-  const name = encodeURIComponent(upload.filename);
+  const name = encodeRfc5987(upload.filename);
   return upload.accessKey ? `/files/k/${upload.accessKey}/${name}` : `/files/${upload.id}/${name}`;
 }
 

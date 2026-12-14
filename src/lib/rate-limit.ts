@@ -7,8 +7,23 @@ interface Bucket {
   expiresAt: number;
 }
 
-const MAX_BUCKETS = 5000;
-const buckets = new Map<string, Bucket>();
+const MAX_BUCKETS_PER_NAMESPACE = 5000;
+const namespaces = new Map<string, Map<string, Bucket>>();
+
+function namespaceOf(key: string): string {
+  const idx = key.indexOf(":");
+  return idx > 0 ? key.slice(0, idx) : "default";
+}
+
+function bucketsFor(key: string): Map<string, Bucket> {
+  const ns = namespaceOf(key);
+  let map = namespaces.get(ns);
+  if (!map) {
+    map = new Map();
+    namespaces.set(ns, map);
+  }
+  return map;
+}
 
 /**
  * 接続元 IP（信頼できる場合だけ）。
@@ -44,6 +59,7 @@ export function allowLoginAttempt(ip: string | null, email: string, at = Date.no
 
 /** 一定時間内の試行回数を制限する（メモリ内・プロセス単位）。超過したら false */
 export function allowAttempt(key: string, limit: number, windowMs: number, at = Date.now()): boolean {
+  const buckets = bucketsFor(key);
   const existing = buckets.get(key);
   const recent = (existing?.timestamps ?? []).filter((t) => t > at - windowMs);
   if (recent.length >= limit) {
@@ -51,23 +67,19 @@ export function allowAttempt(key: string, limit: number, windowMs: number, at = 
     buckets.set(key, { timestamps: recent, expiresAt: recent[recent.length - 1] + windowMs });
     return false;
   }
-  recent.push(at);
-  // 挿入順を最新に保つ（上限超過時に古いキーから追い出せるようにする）
-  buckets.delete(key);
-  buckets.set(key, { timestamps: recent, expiresAt: at + windowMs });
-  if (buckets.size > MAX_BUCKETS) {
+  if (!existing && buckets.size >= MAX_BUCKETS_PER_NAMESPACE) {
     for (const [k, entry] of buckets) {
       if (entry.expiresAt <= at) buckets.delete(k);
     }
-    // 全件が有効期限内でもメモリが際限なく増えないよう、最も古いキーから削除する
-    for (const k of buckets.keys()) {
-      if (buckets.size <= MAX_BUCKETS) break;
-      buckets.delete(k);
-    }
+    // 掃除してもなお上限に達している場合は、既存キーを追い出して制限を無効化しないよう新規キーを拒否する（フェイルクローズ）
+    if (buckets.size >= MAX_BUCKETS_PER_NAMESPACE) return false;
   }
+  recent.push(at);
+  buckets.delete(key);
+  buckets.set(key, { timestamps: recent, expiresAt: at + windowMs });
   return true;
 }
 
 export function resetAttempts(key: string) {
-  buckets.delete(key);
+  namespaces.get(namespaceOf(key))?.delete(key);
 }

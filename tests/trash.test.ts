@@ -80,20 +80,29 @@ describe("ページのゴミ箱", () => {
     expect(() => run("INSERT INTO trash_items (kind, item_id, title, payload, deleted_at) VALUES ('page', ?, 'x', '{}', 't')", id)).toThrow(/UNIQUE/);
   });
 
-  it("版の書き込み元（revisions.source）も退避・復元される", () => {
+  it("版の書き込み元（revisions.source）と版番号（revisions.version）も退避・復元される", () => {
     const id = createPage(input({ title: "MCP の版", body: "v1", source: "mcp", userId: null }));
-    updatePage(id, input({ title: "MCP の版", body: "v2" }), 0);
-    expect(listRevisions(id).map((r) => [r.number, r.source])).toEqual([
-      [2, null],
-      [1, "mcp"],
+    updatePage(id, input({ title: "MCP の版", body: "v2", bump: "major" }), 0);
+    updatePage(id, input({ title: "MCP の版", body: "v3", bump: "minor" }), 1);
+    expect(listRevisions(id).map((r) => [r.number, r.version, r.source])).toEqual([
+      [3, "1.1.0", null],
+      [2, "1.0.0", null],
+      [1, "0.1.0", "mcp"],
     ]);
     trashPage(id, null);
-    // 退避した payload に、各版の source が含まれている
+    // 退避した payload に、各版の source と version が含まれている
     const payload = JSON.parse(get<{ payload: string }>("SELECT payload FROM trash_items WHERE kind = 'page' AND item_id = ?", id)!.payload);
-    expect(payload.revisions.map((r: { source: string | null }) => r.source)).toEqual(["mcp", null]);
+    expect(payload.revisions.map((r: { source: string | null; version?: string }) => [r.version, r.source])).toEqual([
+      ["0.1.0", "mcp"],
+      ["1.0.0", null],
+      ["1.1.0", null],
+    ]);
     restoreTrashItem(trashIdOf("page", id));
-    expect(get<{ source: string | null }>("SELECT source FROM revisions WHERE page_id = ? AND number = 1", id)!.source).toBe("mcp");
-    expect(get<{ source: string | null }>("SELECT source FROM revisions WHERE page_id = ? AND number = 2", id)!.source).toBeNull();
+    expect(listRevisions(id).map((r) => [r.number, r.version, r.source])).toEqual([
+      [3, "1.1.0", null],
+      [2, "1.0.0", null],
+      [1, "0.1.0", "mcp"],
+    ]);
 
     // source を持たない古い形式の退避データ（payload から source を外したもの）も復元でき、画面からの版になる
     const old = createPage(input({ title: "古い退避" }));

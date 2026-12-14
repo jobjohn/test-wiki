@@ -18,6 +18,7 @@ export async function deleteUploadAction(id: number) {
       trashUpload(id, guard.user.id);
       safePurge();
       revalidatePath("/uploads");
+      revalidatePath("/trash");
       await setFlash("notice", `ファイル「${upload?.filename ?? ""}」をゴミ箱に移動しました（${TRASH_RETENTION_DAYS} 日後に完全に削除されます）。`);
     } catch (error) {
       if (!(error instanceof NotFoundError)) throw error;

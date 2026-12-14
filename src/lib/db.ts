@@ -56,10 +56,24 @@ export function run(sql: string, ...params: Params): { changes: number; lastInse
   return { changes: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) };
 }
 
-/** 1 つのトランザクションで実行する（入れ子の場合は外側に合流する） */
+let savepointSeq = 0;
+
+/** 1 つのトランザクションで実行する（入れ子の場合は SAVEPOINT で独立してロールバックできるようにする） */
 export function transaction<T>(fn: () => T): T {
   const db = getDb();
-  if (db.isTransaction) return fn();
+  if (db.isTransaction) {
+    const sp = `sp_${++savepointSeq}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const result = fn();
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return result;
+    } catch (error) {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      throw error;
+    }
+  }
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = fn();

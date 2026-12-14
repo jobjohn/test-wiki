@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { Readable } from "node:stream";
+import { encodeRfc5987 } from "./text";
 import { isInlineType, type Upload, uploadFilePath } from "./uploads";
 
 export type ByteRange = { start: number; end: number };
@@ -76,7 +77,7 @@ export function uploadResponse(upload: Upload, rangeHeader: string | null = null
   const headers: Record<string, string> = {
     // SVG・HTML など、開くとスクリプトが動く可能性がある種類（および実体と一致しない偽装）は表示せずダウンロードさせる
     "Content-Type": contentType,
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(upload.filename)}`,
+    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeRfc5987(upload.filename)}`,
     "Accept-Ranges": "bytes",
     "X-Content-Type-Options": "nosniff",
     // PDF はブラウザ内蔵ビューア（それ自体がサンドボックス化されている）で開けるよう、sandbox を付けない

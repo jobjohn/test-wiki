@@ -8,7 +8,7 @@ import { ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { bool, type FormState, str } from "@/lib/form";
 import { currentSessionId } from "@/lib/session";
-import { updateSettings, type SettingsInput } from "@/lib/settings";
+import { getSettings, updateSettings, type SettingsInput } from "@/lib/settings";
 import { changePassword, updateProfile, validatePassword } from "@/lib/users";
 
 const FIELDS = ["wikiName", "description", "colorMode", "email"];
@@ -41,6 +41,7 @@ export async function saveSettingsAction(_prev: FormState, data: FormData): Prom
 export async function completeSetupAction(_prev: FormState, data: FormData): Promise<FormState> {
   const guard = await guardAction("admin", { gate: false });
   if ("error" in guard) return { errors: [guard.error] };
+  if (getSettings().setupCompletedAt) redirect("/settings");
   const { user } = guard;
 
   const errors: string[] = [];

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const PERIOD = 30;
@@ -47,8 +47,9 @@ export function totpAt(secret: string, step: number): string {
 export function verifyTotp(secret: string, code: string, afterStep = -1, at: number = Date.now()): number | null {
   if (!/^\d{6}$/.test(code)) return null;
   const current = timeStep(at);
+  const candidate = Buffer.from(code);
   for (const step of [current, current - 1, current + 1]) {
-    if (step > afterStep && totpAt(secret, step) === code) return step;
+    if (step > afterStep && timingSafeEqual(Buffer.from(totpAt(secret, step)), candidate)) return step;
   }
   return null;
 }

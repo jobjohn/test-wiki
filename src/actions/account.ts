@@ -49,6 +49,7 @@ export async function changePasswordAction(_prev: FormState, data: FormData): Pr
   if (errors.length) return { errors };
 
   changePassword(user.id, password, await currentSessionId());
+  revalidatePath("/", "layout");
   await setFlash("notice", "パスワードを変更しました。他の端末のログインは解除されました。");
   redirect("/account");
 }
@@ -62,6 +63,7 @@ export async function enableMfaAction(_prev: FormState, data: FormData): Promise
 
   const codes = confirmMfa(guard.user.id, str(data, "code"));
   if (!codes) return { errors: ["パスコードが正しくありません。認証アプリに表示されている 6 桁の数字を入力してください。"] };
+  revalidatePath("/", "layout");
   return { backupCodes: codes };
 }
 
@@ -72,7 +74,9 @@ export async function regenerateBackupCodesAction(_prev: FormState, data: FormDa
     return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
   }
   if (!guard.user.mfaEnabled || !checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
-  return { backupCodes: regenerateBackupCodes(guard.user.id) };
+  const codes = regenerateBackupCodes(guard.user.id);
+  revalidatePath("/account");
+  return { backupCodes: codes };
 }
 
 export async function disableMfaAction(_prev: FormState, data: FormData): Promise<FormState> {
@@ -84,6 +88,7 @@ export async function disableMfaAction(_prev: FormState, data: FormData): Promis
   }
   if (!checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
   disableMfa(guard.user.id);
+  revalidatePath("/account");
   await setFlash("notice", "二段階認証を無効にしました。");
   redirect("/account");
 }

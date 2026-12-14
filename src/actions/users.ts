@@ -66,6 +66,7 @@ export async function deleteUserAction(id: number) {
     if (!target) throw new ValidationError("ユーザーが見つかりません。");
     if (target.id === guard.user.id) throw new ValidationError("自分自身は削除できません。");
     deleteUser(id);
+    revalidatePath("/", "layout");
     await setFlash("notice", `ユーザー「${target.email}」を削除しました。`);
   } catch (error) {
     if (!(error instanceof ValidationError)) throw error;
@@ -80,7 +81,12 @@ export async function resetUserMfaAction(id: number) {
     await setFlash("alert", guard.error);
     redirect("/users");
   }
+  if (!Number.isInteger(id) || !getUser(id)) {
+    await setFlash("alert", "ユーザーが見つかりません。");
+    redirect("/users");
+  }
   disableMfa(id);
+  revalidatePath("/users");
   await setFlash("notice", "二段階認証をリセットしました。");
   redirect(`/users/${id}/edit`);
 }

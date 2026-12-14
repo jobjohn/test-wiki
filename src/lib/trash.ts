@@ -86,6 +86,7 @@ export function trashPage(id: number, userId: number | null) {
       id,
     ).map((r) => ({
       number: r.number,
+      version: r.version,
       title: r.title,
       body: r.body,
       summary: r.summary,
@@ -401,7 +402,6 @@ export function purgeExpiredTrash(at?: Date): number {
   if (!at) {
     const current = Date.now();
     if (current - lastPurgeAt < PURGE_INTERVAL_MS) return 0;
-    lastPurgeAt = current;
   }
   const cutoff = new Date((at ?? new Date()).getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const rows = transaction(() => {
@@ -409,6 +409,7 @@ export function purgeExpiredTrash(at?: Date): number {
     run("DELETE FROM trash_items WHERE deleted_at < ?", cutoff);
     return found.map((r) => ({ kind: r.kind, payload: r.payload }));
   });
+  if (!at) lastPurgeAt = Date.now();
   removeFiles(rows);
   return rows.length;
 }

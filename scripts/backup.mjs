@@ -33,65 +33,88 @@ if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
   console.error(`出力先が空ではありません: ${outDir}`);
   process.exit(1);
 }
+const existedBefore = fs.existsSync(outDir);
 fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
 
-// 1. データベース（VACUUM INTO は読み取りトランザクションで動くので、アプリの書き込みを止めない）
-const outDb = path.join(outDir, DB_NAME);
-const db = new DatabaseSync(dbFile, { readOnly: true });
-db.exec("PRAGMA busy_timeout = 5000");
-db.prepare("VACUUM INTO ?").run(outDb);
-db.close();
-fs.chmodSync(outDb, 0o600);
-
-const copy = new DatabaseSync(outDb, { readOnly: true });
-const check = copy.prepare("PRAGMA integrity_check").all().map((r) => Object.values(r)[0]);
-const uploadKeys = copy.prepare("SELECT storage_key FROM uploads").all().map((r) => r.storage_key);
-const trashedUploadKeys = copy
-  .prepare("SELECT payload FROM trash_items WHERE kind = 'upload'")
-  .all()
-  .flatMap((r) => {
-    try {
-      const key = JSON.parse(r.payload)?.upload?.storage_key;
-      return typeof key === "string" && key ? [key] : [];
-    } catch {
-      return [];
-    }
-  });
-const keys = [...new Set([...uploadKeys, ...trashedUploadKeys])];
-copy.close();
-if (check.length !== 1 || check[0] !== "ok") {
-  console.error(`書き出したデータベースの整合性チェックに失敗しました: ${check.join(" / ")}`);
-  process.exit(1);
-}
-
-// 2. その他のファイル（files/ の添付・秘密鍵など）。データベース本体と backups/、出力先そのものは除く
-const dbBase = path.basename(dbFile);
-const skip = new Set([DB_NAME, `${DB_NAME}-wal`, `${DB_NAME}-shm`, `${DB_NAME}-journal`, dbBase, `${dbBase}-wal`, `${dbBase}-shm`, `${dbBase}-journal`]);
-let fileCount = 0;
-function copyTree(from, to) {
-  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    const src = path.join(from, entry.name);
-    const dest = path.join(to, entry.name);
-    if (src === backupsDir || src === outDir) continue;
-    if (from === dataDir && skip.has(entry.name)) continue;
-    if (entry.isDirectory()) {
-      fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
-      copyTree(src, dest);
-    } else if (entry.isFile()) {
-      fs.copyFileSync(src, dest);
-      if (from === dataDir && entry.name === ".secret_key_base") fs.chmodSync(dest, 0o600);
-      fileCount++;
-    }
+function cleanupOnFailure() {
+  try {
+    if (!existedBefore) fs.rmSync(outDir, { recursive: true, force: true });
+    else for (const entry of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });
+  } catch {
+    // 掃除に失敗しても元のエラーを優先する
   }
 }
-copyTree(dataDir, outDir);
 
-// 3. データベースが参照している添付ファイルがそろっているか
-const missing = keys.filter((key) => !fs.existsSync(path.join(outDir, "files", key)));
+try {
+  // 1. データベース（VACUUM INTO は読み取りトランザクションで動くので、アプリの書き込みを止めない）
+  const outDb = path.join(outDir, DB_NAME);
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.prepare("VACUUM INTO ?").run(outDb);
+  } finally {
+    db.close();
+  }
+  fs.chmodSync(outDb, 0o600);
 
-console.log(`バックアップを作成しました: ${outDir}`);
-console.log(`  データベース: ${DB_NAME}（整合性チェック OK）`);
-console.log(`  その他のファイル: ${fileCount} 件（添付 ${keys.length - missing.length}/${keys.length} 件）`);
-if (missing.length) {
-  console.warn(`  注意: データベースが参照している添付ファイルのうち ${missing.length} 件が見つかりませんでした（バックアップ中に削除された可能性があります）。`);
+  let check;
+  let keys;
+  const copy = new DatabaseSync(outDb, { readOnly: true });
+  try {
+    check = copy.prepare("PRAGMA integrity_check").all().map((r) => Object.values(r)[0]);
+    const uploadKeys = copy.prepare("SELECT storage_key FROM uploads").all().map((r) => r.storage_key);
+    const trashedUploadKeys = copy
+      .prepare("SELECT payload FROM trash_items WHERE kind = 'upload'")
+      .all()
+      .flatMap((r) => {
+        try {
+          const key = JSON.parse(r.payload)?.upload?.storage_key;
+          return typeof key === "string" && key ? [key] : [];
+        } catch {
+          return [];
+        }
+      });
+    keys = [...new Set([...uploadKeys, ...trashedUploadKeys])];
+  } finally {
+    copy.close();
+  }
+  if (check.length !== 1 || check[0] !== "ok") {
+    throw new Error(`書き出したデータベースの整合性チェックに失敗しました: ${check.join(" / ")}`);
+  }
+
+  // 2. その他のファイル（files/ の添付・秘密鍵など）。データベース本体と backups/、出力先そのものは除く
+  const dbBase = path.basename(dbFile);
+  const skip = new Set([DB_NAME, `${DB_NAME}-wal`, `${DB_NAME}-shm`, `${DB_NAME}-journal`, dbBase, `${dbBase}-wal`, `${dbBase}-shm`, `${dbBase}-journal`]);
+  let fileCount = 0;
+  function copyTree(from, to) {
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const src = path.join(from, entry.name);
+      const dest = path.join(to, entry.name);
+      if (src === backupsDir || src === outDir) continue;
+      if (from === dataDir && skip.has(entry.name)) continue;
+      if (entry.isDirectory()) {
+        fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+        copyTree(src, dest);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(src, dest);
+        if (from === dataDir && entry.name === ".secret_key_base") fs.chmodSync(dest, 0o600);
+        fileCount++;
+      }
+    }
+  }
+  copyTree(dataDir, outDir);
+
+  // 3. データベースが参照している添付ファイルがそろっているか
+  const missing = keys.filter((key) => !fs.existsSync(path.join(outDir, "files", key)));
+
+  console.log(`バックアップを作成しました: ${outDir}`);
+  console.log(`  データベース: ${DB_NAME}（整合性チェック OK）`);
+  console.log(`  その他のファイル: ${fileCount} 件（添付 ${keys.length - missing.length}/${keys.length} 件）`);
+  if (missing.length) {
+    console.warn(`  注意: データベースが参照している添付ファイルのうち ${missing.length} 件が見つかりませんでした（バックアップ中に削除された可能性があります）。`);
+  }
+} catch (error) {
+  cleanupOnFailure();
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
 }

@@ -7,7 +7,7 @@ import { isAdmin } from "@/lib/users";
 export const metadata: Metadata = { title: "設定（一般）" };
 
 export default async function SettingsPage() {
-  const { user, settings } = await requireUser({ gate: false });
+  const { user, settings } = await requireUser();
   if (!isAdmin(user)) redirect("/account");
 
   return (

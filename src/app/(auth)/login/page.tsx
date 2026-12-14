@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { safeNext } from "@/lib/access";
+import { first } from "@/lib/params";
 import { getCurrentUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { ensureDefaultAdmin, hasUsers } from "@/lib/users";
@@ -12,8 +13,12 @@ import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "ログイン" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = safeNext((await searchParams).next) ?? "";
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const next = safeNext(first((await searchParams).next)) ?? "";
   if (await getCurrentUser()) redirect(next || "/");
   const settings = getSettings();
   // 環境変数が後から設定された場合も、ここで初期管理者を作る

@@ -4,14 +4,19 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MfaChallengeForm } from "@/components/MfaChallengeForm";
 import { safeNext } from "@/lib/access";
+import { first } from "@/lib/params";
 import { getPendingMfaUser } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "二段階認証" };
 
-export default async function MfaChallengePage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+export default async function MfaChallengePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!(await getPendingMfaUser())) redirect("/login");
-  const next = safeNext((await searchParams).next) ?? "";
+  const next = safeNext(first((await searchParams).next)) ?? "";
 
   return (
     <>

@@ -26,3 +26,8 @@ export function now(): string {
 export function parseTagList(value: string): string[] {
   return normalizeTags([value]);
 }
+
+/** RFC 5987（Content-Disposition の filename*）および Markdown URL 用のパーセントエンコード */
+export function encodeRfc5987(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}

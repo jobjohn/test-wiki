@@ -15,6 +15,14 @@ function effectiveHost(headers: Headers): string | null {
   return forwardedHost(headers) ?? headers.get("host")?.trim() ?? null;
 }
 
+function normalizeHost(host: string, protocol: "http:" | "https:"): string | null {
+  try {
+    return new URL(`${protocol}//${host}`).host;
+  } catch {
+    return null;
+  }
+}
+
 function matchesOwnOrigin(request: Request, origin: string): boolean {
   let parsed: URL;
   try {
@@ -25,7 +33,8 @@ function matchesOwnOrigin(request: Request, origin: string): boolean {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
 
   const host = effectiveHost(request.headers);
-  if (!host || parsed.host !== host) return false;
+  const normalizedHost = host ? normalizeHost(host, parsed.protocol) : null;
+  if (!normalizedHost || parsed.host !== normalizedHost) return false;
 
   const proto = forwardedProto(request.headers);
   if (proto) return parsed.protocol === `${proto}:`;
@@ -49,12 +58,17 @@ export function isSameOrigin(request: Request): boolean {
 
 /** リバースプロキシの背後（TRUST_PROXY=true）でも、利用者から見えているオリジン（例: https://wiki.example.com）を返す */
 export function requestOrigin(headers: Headers, fallbackUrl?: string): string {
+  const fallback = fallbackUrl ? new URL(fallbackUrl).origin : "http://localhost:3000";
   const host = effectiveHost(headers);
-  if (!host) return fallbackUrl ? new URL(fallbackUrl).origin : "http://localhost:3000";
+  if (!host) return fallback;
   const proto =
     forwardedProto(headers) ??
     (isSecure() ? "https" : fallbackUrl ? new URL(fallbackUrl).protocol.replace(":", "") : "http");
-  return `${proto}://${host}`;
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return fallback;
+  }
 }
 
 /** Origin ヘッダーがあるとき、自サイトのものか（ヘッダーがなければ true。ブラウザ以外のクライアント用） */
