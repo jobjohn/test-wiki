@@ -1,0 +1,224 @@
+# Wiki のリリース用ワークフロー。
+# v1.0.0 などのセマンティックバージョンのタグを push すると実行されます。
+# - check:      型チェック・ESLint・自動テスト
+# - docker:     マルチアーキテクチャの Docker イメージをビルドして GHCR へ push
+# - standalone: Next.js の standalone ビルドを tar.gz にまとめ、起動確認とチェックサム生成
+# - release:    GitHub Release を作成し、standalone アーカイブと SHA256SUMS.txt を添付
+#               （GitHub UI から先に Release を作った場合は、既存 Release へアセットを添付）
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # node:sqlite の実験的機能の警告を出さない（Dockerfile / ci.yml と同じ）
+  NODE_OPTIONS: --disable-warning=ExperimentalWarning
+
+jobs:
+  check:
+    name: 型チェックとテスト
+    runs-on: ubuntu-latest
+    steps:
+      - name: ソースの取得
+        uses: actions/checkout@v7
+      - name: Node.js の準備
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 依存パッケージのインストール
+        run: npm ci
+      - name: 型チェック
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npm run lint
+      - name: 自動テスト
+        run: npx vitest run
+
+  docker:
+    name: Docker イメージのビルドと GHCR 公開
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: ソースの取得
+        uses: actions/checkout@v7
+      - name: QEMU の準備
+        uses: docker/setup-qemu-action@v4
+      - name: Buildx の準備
+        uses: docker/setup-buildx-action@v4
+      - name: GHCR へのログイン
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: イメージタグとラベルの生成
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+      - name: イメージのビルドと push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          # arm64 が不要、または QEMU ビルドの時間を短縮したい場合は linux/amd64 のみに変更できます
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=min
+
+  standalone:
+    name: Standalone ビルドとアーカイブ作成
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: ソースの取得
+        uses: actions/checkout@v7
+      - name: Node.js の準備
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 依存パッケージのインストール
+        run: npm ci
+      - name: 本番ビルド
+        run: npm run build
+      - name: Standalone アーカイブの作成
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          DIR_NAME="wiki-${TAG}-linux-x64"
+          ARCHIVE="${DIR_NAME}.tar.gz"
+          STAGE="dist/${DIR_NAME}"
+
+          mkdir -p "$STAGE"
+          cp -a .next/standalone/. "$STAGE/"
+          cp -a .next/static "$STAGE/.next/static"
+          cp -a scripts "$STAGE/scripts"
+          cp .env.example LICENSE "$STAGE/"
+          if [ -d public ]; then
+            cp -a public "$STAGE/public"
+          fi
+
+          tar -C dist -czf "dist/${ARCHIVE}" "$DIR_NAME"
+          (cd dist && sha256sum "$ARCHIVE" > SHA256SUMS.txt)
+      - name: 展開後の起動確認（/up が 200 になるまで最大 30 秒）
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          DIR_NAME="wiki-${TAG}-linux-x64"
+          ARCHIVE="dist/${DIR_NAME}.tar.gz"
+
+          mkdir -p /tmp/wiki-smoke /tmp/wiki-smoke-data
+          tar -xzf "$ARCHIVE" -C /tmp/wiki-smoke
+          (
+            cd "/tmp/wiki-smoke/${DIR_NAME}"
+            NODE_ENV=production \
+              PORT=3000 \
+              HOSTNAME=127.0.0.1 \
+              WIKI_DATA_DIR=/tmp/wiki-smoke-data \
+              WIKI_ADMIN_EMAIL=ci@example.com \
+              WIKI_ADMIN_PASSWORD=ci-password-123 \
+              node server.js > /tmp/wiki-smoke.log 2>&1 &
+            echo $! > /tmp/wiki-smoke.pid
+          )
+          trap 'kill "$(cat /tmp/wiki-smoke.pid)" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/up || true)
+            if [ "$code" = "200" ]; then
+              echo "起動を確認しました（${i} 秒）"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          cat /tmp/wiki-smoke.log
+          echo "30 秒以内に /up が 200 になりませんでした（最後の応答: $code）"
+          exit 1
+      - name: 成果物の一時アップロード
+        uses: actions/upload-artifact@v7
+        with:
+          name: standalone
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          retention-days: 1
+
+  release:
+    name: GitHub Release の作成
+    needs: [docker, standalone]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 成果物の取得
+        uses: actions/download-artifact@v8
+        with:
+          name: standalone
+          path: dist
+      - name: GitHub Release の作成・アセット添付
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          IMAGE_LOWER=$(printf 'ghcr.io/%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+          VERSION="${TAG#v}"
+          ARCHIVE="wiki-${TAG}-linux-x64.tar.gz"
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$REPO" --clobber
+            exit 0
+          fi
+
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          NOTES=$(cat <<EOF
+          ## Docker イメージ（GHCR）
+
+          \`\`\`bash
+          docker pull ${IMAGE_LOWER}:${VERSION}
+          \`\`\`
+
+          ## Standalone ビルド（Node.js 22.13 以上 / Linux x64）
+
+          \`\`\`bash
+          tar -xzf ${ARCHIVE}
+          cd wiki-${TAG}-linux-x64
+          cp .env.example .env
+          # .env の WIKI_ADMIN_EMAIL と WIKI_ADMIN_PASSWORD を編集
+          NODE_ENV=production NODE_OPTIONS=--disable-warning=ExperimentalWarning node --env-file=.env server.js
+          \`\`\`
+          EOF
+          )
+
+          gh release create "$TAG" dist/* \
+            --repo "$REPO" \
+            --title "$TAG" \
+            --generate-notes \
+            --notes "$NOTES" \
+            "${PRERELEASE_FLAG[@]}"

@@ -1,7 +1,10 @@
 services:
   wiki:
+    # 手元でビルドして起動する設定です。公開済みの GHCR イメージを使う場合は、
+    # .env に WIKI_IMAGE=ghcr.io/jobjohn/test-wiki:latest（またはバージョンタグ）を書き、
+    # docker compose pull && docker compose up -d --no-build で起動します。
     build: .
-    image: nextjs-wiki
+    image: ${WIKI_IMAGE:-nextjs-wiki}
     restart: unless-stopped
     ports:
       - "${WIKI_PORT:-8473}:3000"
