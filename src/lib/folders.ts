@@ -165,9 +165,9 @@ export function updateFolder(id: number, input: FolderInput) {
 
 /** フォルダを削除し、中のページとサブフォルダは 1 つ上の階層へ移す。移動先の名前が重複する場合は失敗する */
 export function dissolveFolder(id: number) {
-  const folder = getFolder(id);
-  if (!folder) return;
   transaction(() => {
+    const folder = getFolder(id);
+    if (!folder) return;
     for (const child of listChildFolders(id)) {
       const clash = get<{ id: number }>(
         "SELECT id FROM folders WHERE COALESCE(parent_id, 0) = ? AND name_key = ?",
@@ -187,4 +187,27 @@ export function folderCounts(id: number): { folders: number; pages: number } {
     folders: get<{ n: number }>("SELECT COUNT(*) AS n FROM folders WHERE parent_id = ?", id)!.n,
     pages: get<{ n: number }>("SELECT COUNT(*) AS n FROM pages WHERE folder_id = ?", id)!.n,
   };
+}
+
+/** 複数フォルダ直下のサブフォルダ数・ページ数を 2 クエリで一括取得する */
+export function folderCountsByIds(ids: number[]): Map<number, { folders: number; pages: number }> {
+  const result = new Map<number, { folders: number; pages: number }>();
+  if (!ids.length) return result;
+  for (const id of ids) result.set(id, { folders: 0, pages: 0 });
+  const placeholders = ids.map(() => "?").join(", ");
+  for (const row of all<{ parent_id: number; n: number }>(
+    `SELECT parent_id, COUNT(*) AS n FROM folders WHERE parent_id IN (${placeholders}) GROUP BY parent_id`,
+    ...ids,
+  )) {
+    const entry = result.get(row.parent_id);
+    if (entry) entry.folders = row.n;
+  }
+  for (const row of all<{ folder_id: number; n: number }>(
+    `SELECT folder_id, COUNT(*) AS n FROM pages WHERE folder_id IN (${placeholders}) GROUP BY folder_id`,
+    ...ids,
+  )) {
+    const entry = result.get(row.folder_id);
+    if (entry) entry.pages = row.n;
+  }
+  return result;
 }

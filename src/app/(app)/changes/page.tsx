@@ -71,14 +71,17 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
           <Pagination basePath="/changes" page={pageNumber} hasNext={rows.length > PER_PAGE} />
         </>
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <History aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>まだ更新はありません</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
+        <>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <History aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{pageNumber > 1 ? "このページには更新がありません" : "まだ更新はありません"}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+          {pageNumber > 1 && <Pagination basePath="/changes" page={pageNumber} hasNext={false} />}
+        </>
       )}
     </div>
   );

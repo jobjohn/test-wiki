@@ -295,6 +295,12 @@ export const MIGRATIONS: string[] = [
   `
   SELECT 'obsidian-tags-front-matter';
   `,
+  // フォルダ親子参照・ファイル一覧ソート・リビジョンのユーザー参照の索引を追加する
+  `
+  CREATE INDEX index_folders_on_parent_id ON folders(parent_id);
+  CREATE INDEX index_uploads_on_created_at_id ON uploads(created_at DESC, id DESC);
+  CREATE INDEX index_revisions_on_user_id ON revisions(user_id);
+  `,
 ];
 
 /** タグのあるページの本文に、front matter の tags を書き足す（本文だけでタグまで完結させる） */

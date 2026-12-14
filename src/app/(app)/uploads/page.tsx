@@ -114,14 +114,23 @@ export default async function UploadsPage({ searchParams }: { searchParams: Prom
       {uploads.length ? (
         <Pagination basePath="/uploads" params={params} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Paperclip aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>{filter === "unreferenced" ? "参照されていないファイルはありません" : "アップロードされたファイルはありません"}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
+        <>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Paperclip aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>
+                {pageNumber > 1
+                  ? "このページにはファイルがありません"
+                  : filter === "unreferenced"
+                    ? "参照されていないファイルはありません"
+                    : "アップロードされたファイルはありません"}
+              </EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+          {pageNumber > 1 && <Pagination basePath="/uploads" params={params} page={pageNumber} hasNext={false} />}
+        </>
       )}
     </div>
   );

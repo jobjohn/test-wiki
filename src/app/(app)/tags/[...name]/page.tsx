@@ -8,6 +8,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { canViewContent, requireAccess } from "@/lib/access";
 import { getFolder } from "@/lib/folders";
 import { tagHref } from "@/lib/front-matter";
@@ -56,11 +57,29 @@ export default async function TagPage({ params, searchParams }: Props) {
           )}
         </div>
       </div>
-      <Card>
-        <CardContent>
-          <PageList pages={pages} />
-        </CardContent>
-      </Card>
+      {pages.length ? (
+        <Card>
+          <CardContent>
+            <PageList pages={pages} />
+          </CardContent>
+        </Card>
+      ) : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Tag aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>このフォルダにこのタグのページはありません</EmptyTitle>
+          </EmptyHeader>
+          {filterByRoot && (
+            <EmptyContent>
+              <Button variant="outline" asChild>
+                <Link href={tagHref(tag.name)}>すべてのフォルダを表示</Link>
+              </Button>
+            </EmptyContent>
+          )}
+        </Empty>
+      )}
     </div>
   );
 }

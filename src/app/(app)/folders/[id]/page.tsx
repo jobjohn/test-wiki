@@ -11,7 +11,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { Button } from "@/components/ui/button";
 import { canViewContent, requireAccess } from "@/lib/access";
 import { formatDateTime } from "@/lib/format";
-import { folderCounts, getFolder, listChildFolders } from "@/lib/folders";
+import { folderCountsByIds, getFolder, listChildFolders } from "@/lib/folders";
 import { parseId } from "@/lib/params";
 import { listPagesInFolder } from "@/lib/pages";
 import { canEdit } from "@/lib/users";
@@ -31,6 +31,7 @@ export default async function FolderPage({ params }: Props) {
   if (!folder) notFound();
 
   const children = listChildFolders(folder.id);
+  const childCounts = folderCountsByIds(children.map((c) => c.id));
   const pages = listPagesInFolder(folder.id);
   const editable = canEdit(user);
 
@@ -96,7 +97,7 @@ export default async function FolderPage({ params }: Props) {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {children.map((child) => {
-            const counts = folderCounts(child.id);
+            const counts = childCounts.get(child.id) ?? { folders: 0, pages: 0 };
             return (
               <li key={`f${child.id}`}>
                 <Item variant="outline" size="sm" asChild>

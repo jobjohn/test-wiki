@@ -204,13 +204,13 @@ describe("マイグレーション", () => {
       at("index_sessions_on_expires_at"),
       at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([7, 6, 5, 4, 3].map((n) => MIGRATIONS.length - n));
+    expect(order).toEqual([8, 7, 6, 5, 4].map((n) => MIGRATIONS.length - n));
   });
 
   it("obsidian-tags-front-matter 移行で旧形式（tags: a b）を Obsidian YAML リストへ変換し、既存 Obsidian 形式は保つ", () => {
     const db = new DatabaseSync(":memory:");
     const index = MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter"));
-    expect(index).toBe(MIGRATIONS.length - 1);
+    expect(index).toBeGreaterThan(MIGRATIONS.findIndex((sql) => sql.includes("tags-front-matter")));
     for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
     const ts = "2026-04-15T00:00:00.000Z";
     db.prepare("INSERT INTO pages (title, title_key, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
@@ -234,5 +234,20 @@ describe("マイグレーション", () => {
     const obsidian = db.prepare("SELECT body FROM pages WHERE title = ?").get("Obsidian") as { body: string };
     expect(legacy.body).toBe("---\ntitle: old\ntags:\n  - 女\n  - 1課\n---\n本文");
     expect(obsidian.body).toBe(obsidianBody);
+  });
+
+  it("フォルダ・アップロード・リビジョン参照用の索引を追加する", () => {
+    const db = new DatabaseSync(":memory:");
+    const index = MIGRATIONS.findIndex((sql) => sql.includes("index_folders_on_parent_id"));
+    expect(index).toBe(MIGRATIONS.length - 1);
+    for (const sql of MIGRATIONS.slice(0, index + 1)) db.exec(sql);
+    const names = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('index_folders_on_parent_id', 'index_uploads_on_created_at_id', 'index_revisions_on_user_id')")
+        .all() as { name: string }[]
+    )
+      .map((r) => r.name)
+      .sort();
+    expect(names).toEqual(["index_folders_on_parent_id", "index_revisions_on_user_id", "index_uploads_on_created_at_id"]);
   });
 });

@@ -50,7 +50,8 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
   if (q) params.q = q;
   if (tag) params.tag = tag;
   if (sort !== "new") params.sort = sort;
-  const returnTo = `/bookmarks?${new URLSearchParams({ ...params, ...(pageNumber > 1 ? { page: String(pageNumber) } : {}) })}`;
+  const qs = new URLSearchParams({ ...params, ...(pageNumber > 1 ? { page: String(pageNumber) } : {}) }).toString();
+  const returnTo = qs ? `/bookmarks?${qs}` : "/bookmarks";
 
   const addButton = (
     <BookmarkDialog

@@ -16,7 +16,7 @@ import { hunks, lineDiff } from "@/lib/diff";
 import { formatDateTime } from "@/lib/format";
 import { parseId } from "@/lib/params";
 import { folderPathName, getFolder } from "@/lib/folders";
-import { getPage, getRevision, latestRevision, listRevisions, restoreDescription, restoreScope } from "@/lib/pages";
+import { getPage, getRevision, listRevisions, restoreDescription, restoreScope } from "@/lib/pages";
 import { canEdit } from "@/lib/users";
 import { Badge } from "@/components/ui/badge";
 
@@ -36,7 +36,7 @@ export default async function RevisionPage({ params }: { params: Promise<{ id: s
   const previous = all[index + 1];
   const next = all[index - 1];
   const diff = lineDiff(previous?.body ?? "", revision.body);
-  const isCurrent = latestRevision(page.id)?.number === revision.number;
+  const isCurrent = all[0]?.number === revision.number;
   const scope = restoreScope(revision);
   const folder = revision.folderId === null ? undefined : getFolder(revision.folderId);
 

@@ -14,7 +14,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
       <body>
         <title>エラーが発生しました</title>
         <main>
-          <ErrorState error={error} retry={retry} />
+          <ErrorState error={error} retry={retry} fullReload />
         </main>
       </body>
     </html>

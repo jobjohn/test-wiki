@@ -12,7 +12,7 @@ function digestOf(error: unknown): string | undefined {
   return undefined;
 }
 
-export function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
+export function ErrorState({ error, retry, fullReload = false }: { error: unknown; retry: () => void; fullReload?: boolean }) {
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -41,7 +41,13 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
           再試行
         </Button>
         <Button variant="outline" asChild>
-          <Link href="/">ホームに戻る</Link>
+          {fullReload ? (
+            // ルートレイアウト障害時はクライアントルーター経由ではなくフルリロードで復帰する
+            // eslint-disable-next-line @next/next/no-html-link-for-pages
+            <a href="/">ホームに戻る</a>
+          ) : (
+            <Link href="/">ホームに戻る</Link>
+          )}
         </Button>
       </EmptyContent>
     </Empty>

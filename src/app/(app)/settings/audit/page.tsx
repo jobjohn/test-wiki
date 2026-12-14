@@ -74,15 +74,18 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <Pagination basePath="/settings/audit" page={pageNumber} hasNext={rows.length > PER_PAGE} />
         </>
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ScrollText aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>記録はありません</EmptyTitle>
-            <EmptyDescription>MCP から書き込みがあると、ここに表示されます。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ScrollText aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{pageNumber > 1 ? "このページには記録がありません" : "記録はありません"}</EmptyTitle>
+              {pageNumber === 1 && <EmptyDescription>MCP から書き込みがあると、ここに表示されます。</EmptyDescription>}
+            </EmptyHeader>
+          </Empty>
+          {pageNumber > 1 && <Pagination basePath="/settings/audit" page={pageNumber} hasNext={false} />}
+        </>
       )}
     </div>
   );

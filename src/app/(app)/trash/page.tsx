@@ -66,15 +66,18 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
           <Pagination basePath="/trash" params={kind ? { kind } : {}} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
         </div>
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Trash2 aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>ゴミ箱は空です</EmptyTitle>
-            <EmptyDescription>削除したページ・リンク・ファイルがここに表示されます。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Trash2 aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{pageNumber > 1 ? "このページには項目がありません" : "ゴミ箱は空です"}</EmptyTitle>
+              {pageNumber === 1 && <EmptyDescription>削除したページ・リンク・ファイルがここに表示されます。</EmptyDescription>}
+            </EmptyHeader>
+          </Empty>
+          {pageNumber > 1 && <Pagination basePath="/trash" params={kind ? { kind } : {}} page={pageNumber} hasNext={false} />}
+        </>
       )}
     </div>
   );

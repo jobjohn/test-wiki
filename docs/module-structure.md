@@ -9,8 +9,8 @@ flowchart TD
   proxy["proxy.ts<br/>(リクエスト前処理・CSP nonce)"]
 
   subgraph app["app/ (Next.js App Router)"]
-    pages["(app)/ ・ (auth)/<br/>画面 page.tsx / layout.tsx<br/>error ・ not-found ・ global-error"]
-    routes["Route Handlers<br/>api/preview ・ api/uploads ・ api/mcp<br/>files/[id]/[name] ・ up<br/>wiki/[...title] ・ pages/[id]/markdown"]
+    pages["(app)/ ・ (app)/(settings)/ ・ (auth)/<br/>画面 page.tsx / layout.tsx<br/>error ・ not-found ・ global-error"]
+    routes["Route Handlers<br/>api/preview ・ api/uploads ・ api/mcp<br/>files/[id]/[name] ・ files/k/[key]/[name] ・ up<br/>wiki/[...title] ・ pages/[id]/markdown"]
   end
 
   subgraph components["components/"]
@@ -62,16 +62,22 @@ flowchart LR
     pages
     page-links
     page-likes
+    page-draft
+    front-matter
     folders
     bookmarks
     bookmark-utils
+    markdown-links
     url-metadata
     uploads
+    upload-keys
+    upload-client
     file-response
     trash
     trash-utils
     settings
     markdown
+    toc
     wikilinks
     api-write-logs
   end
@@ -84,6 +90,8 @@ flowchart LR
     errors
     text
     csp
+    origin
+    log
   end
 
   access --> session & settings & users
@@ -94,27 +102,29 @@ flowchart LR
   api-tokens --> access & api-token-options & db & errors & settings & text & users
   flash --> access
 
-  markdown --> pages & text & wikilinks
-  pages --> db & errors & page-links & text
+  markdown --> pages & text & wikilinks & front-matter
+  pages --> db & errors & folders & front-matter & page-links & text & wikilinks
   page-links --> text & wikilinks
   page-likes --> db & errors & text
   folders --> db & errors & text
-  bookmarks --> bookmark-utils & db & errors & pages & text
+  bookmarks --> bookmark-utils & db & errors & markdown-links & pages & text
   bookmark-utils --> text
   url-metadata --> bookmark-utils & text
-  uploads --> db & env & errors & text
-  file-response --> uploads
+  uploads --> db & env & errors & text & upload-keys
+  file-response --> text & uploads
   trash --> bookmark-utils & db & errors & page-links & pages & text & trash-utils & uploads
   settings --> color-mode & db & errors & text
   api-write-logs --> db & text
 
   db --> env & migrations & seed
-  migrations --> page-links
+  migrations --> front-matter & page-links & upload-keys
   seed --> env & password & text
   format --> env
+  origin --> env
+  log --> secret
 ```
 
-依存のない単独モジュール: `color-mode`, `csp`, `diff`, `form`, `params`, `request`, `utils`（`cn`）。
+依存のない単独モジュール: `color-mode`, `csp`, `diff`, `form`, `front-matter`, `markdown-links`, `page-draft`, `params`, `request`, `toc`, `upload-client`, `upload-keys`, `utils`（`cn`）。
 
 ### 検索とバックリンクの索引
 

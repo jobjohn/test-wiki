@@ -255,43 +255,119 @@ export function listTagsByRootFolder(): RootFolderTags[] {
   return result;
 }
 
-/** ルートフォルダごとに、配下のページとタグだけで組んだ 3D グラフとタグ一覧を返す */
-export function tagGraphsByRootFolder(): RootFolderTagGraph[] {
-  const { rootOf } = buildRootFolderMap();
-  const groups = listTagsByRootFolder();
-  if (!groups.length) return [];
-
+/** ルートフォルダ別のタグ・3D グラフ一覧と全体 3D グラフを 1 回の取得でまとめて組み立てる */
+export function tagExplorerData(): { groups: RootFolderTagGraph[]; allGraph: TagGraphData } {
+  const { rootFolders, rootOf } = buildRootFolderMap();
   const pages = all<{ id: number; title: string; folder_id: number | null }>("SELECT id, title, folder_id FROM pages");
-  const taggings = all<{ page_id: number; tag_id: number }>("SELECT page_id, tag_id FROM taggings");
+  const tagRows = all<{ page_id: number; tag_id: number; name: string; name_key: string }>(
+    `SELECT tg.page_id, t.id AS tag_id, t.name, t.name_key
+     FROM taggings tg
+     JOIN tags t ON t.id = tg.tag_id`,
+  );
+
+  const pageRoot = new Map<number, number | null>();
+  const pagesByRoot = new Map<number | null, { id: number; title: string }[]>();
+  for (const p of pages) {
+    const rootId = rootOf(p.folder_id);
+    pageRoot.set(p.id, rootId);
+    const list = pagesByRoot.get(rootId);
+    if (list) list.push({ id: p.id, title: p.title });
+    else pagesByRoot.set(rootId, [{ id: p.id, title: p.title }]);
+  }
+
+  const groupedTags = new Map<number | null, Map<number, { id: number; name: string; nameKey: string; count: number }>>();
+  const allTags = new Map<number, { id: number; name: string; nameKey: string }>();
+  const tagLinksByRoot = new Map<number | null, [string, string][]>();
+  const allTagLinks: [string, string][] = [];
+
+  for (const row of tagRows) {
+    const rootId = pageRoot.get(row.page_id) ?? null;
+    let bucket = groupedTags.get(rootId);
+    if (!bucket) {
+      bucket = new Map();
+      groupedTags.set(rootId, bucket);
+    }
+    const existing = bucket.get(row.tag_id);
+    if (existing) existing.count++;
+    else bucket.set(row.tag_id, { id: row.tag_id, name: row.name, nameKey: row.name_key, count: 1 });
+
+    if (!allTags.has(row.tag_id)) allTags.set(row.tag_id, { id: row.tag_id, name: row.name, nameKey: row.name_key });
+
+    const edge: [string, string] = [`p${row.page_id}`, `t${row.tag_id}`];
+    allTagLinks.push(edge);
+    const links = tagLinksByRoot.get(rootId);
+    if (links) links.push(edge);
+    else tagLinksByRoot.set(rootId, [edge]);
+  }
+
+  if (!allTags.size) {
+    return { groups: [], allGraph: { nodes: [], links: [] } };
+  }
+
   const wikiLinks = all<{ source_id: number; target_id: number }>(
     "SELECT DISTINCT l.source_id, p.id AS target_id FROM page_links l JOIN pages p ON p.title_key = l.target_key WHERE p.id != l.source_id",
   );
-
-  const pageRoot = new Map<number, number | null>(pages.map((p) => [p.id, rootOf(p.folder_id)]));
-  const pagesByRoot = new Map<number | null, { id: number; title: string }[]>();
-  for (const p of pages) {
-    const rootId = pageRoot.get(p.id) ?? null;
-    pagesByRoot.set(rootId, [...(pagesByRoot.get(rootId) ?? []), { id: p.id, title: p.title }]);
+  const wikiLinksByRoot = new Map<number | null, [string, string][]>();
+  const allWikiLinks: [string, string][] = [];
+  for (const l of wikiLinks) {
+    const edge: [string, string] = [`p${l.source_id}`, `p${l.target_id}`];
+    allWikiLinks.push(edge);
+    const sourceRoot = pageRoot.get(l.source_id) ?? null;
+    if (sourceRoot === (pageRoot.get(l.target_id) ?? null)) {
+      const links = wikiLinksByRoot.get(sourceRoot);
+      if (links) links.push(edge);
+      else wikiLinksByRoot.set(sourceRoot, [edge]);
+    }
   }
 
-  return groups.map((group) => {
-    const groupPages = pagesByRoot.get(group.folderId) ?? [];
-    const pageIds = new Set(groupPages.map((p) => p.id));
-    const folderQuery = `?folder=${group.folderId === null ? "root" : group.folderId}`;
+  const toTagList = (bucket: Map<number, { id: number; name: string; nameKey: string; count: number }>) =>
+    [...bucket.values()]
+      .sort((a, b) => a.nameKey.localeCompare(b.nameKey))
+      .map(({ id, name, count }) => ({ id, name, count }));
+
+  const buildGroup = (folderId: number | null, folderName: string): RootFolderTagGraph | null => {
+    const bucket = groupedTags.get(folderId);
+    if (!bucket?.size) return null;
+    const tags = toTagList(bucket);
+    const groupPages = pagesByRoot.get(folderId) ?? [];
+    const folderQuery = `?folder=${folderId === null ? "root" : folderId}`;
     return {
-      ...group,
+      folderId,
+      folderName,
+      tags,
       graph: {
         nodes: [
           ...groupPages.map((p) => ({ id: `p${p.id}`, label: p.title, kind: "page" as const, href: `/pages/${p.id}` })),
-          ...group.tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: `${tagHref(t.name)}${folderQuery}` })),
+          ...tags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: `${tagHref(t.name)}${folderQuery}` })),
         ],
-        links: [
-          ...taggings.filter((t) => pageIds.has(t.page_id)).map((t): [string, string] => [`p${t.page_id}`, `t${t.tag_id}`]),
-          ...wikiLinks.filter((l) => pageIds.has(l.source_id) && pageIds.has(l.target_id)).map((l): [string, string] => [`p${l.source_id}`, `p${l.target_id}`]),
-        ],
+        links: [...(tagLinksByRoot.get(folderId) ?? []), ...(wikiLinksByRoot.get(folderId) ?? [])],
       },
     };
-  });
+  };
+
+  const groups: RootFolderTagGraph[] = [];
+  for (const folder of rootFolders) {
+    const g = buildGroup(folder.id, folder.name);
+    if (g) groups.push(g);
+  }
+  const uncategorized = buildGroup(null, "ルート直下");
+  if (uncategorized) groups.push(uncategorized);
+
+  const sortedAllTags = [...allTags.values()].sort((a, b) => a.nameKey.localeCompare(b.nameKey));
+  const allGraph: TagGraphData = {
+    nodes: [
+      ...pages.map((p) => ({ id: `p${p.id}`, label: p.title, kind: "page" as const, href: `/pages/${p.id}` })),
+      ...sortedAllTags.map((t) => ({ id: `t${t.id}`, label: `#${t.name}`, kind: "tag" as const, href: tagHref(t.name) })),
+    ],
+    links: [...allTagLinks, ...allWikiLinks],
+  };
+
+  return { groups, allGraph };
+}
+
+/** ルートフォルダごとに、配下のページとタグだけで組んだ 3D グラフとタグ一覧を返す */
+export function tagGraphsByRootFolder(): RootFolderTagGraph[] {
+  return tagExplorerData().groups;
 }
 
 /** タグのグラフ表示用: ページとタグを点、タグ付けとページ間の Wiki リンクを線にする */
@@ -316,7 +392,9 @@ export function tagGraph(): TagGraphData {
 
 /** どこからも使われていないタグを消す（Wiki ページとリンク集で共有している） */
 export function deleteUnusedTags() {
-  run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM taggings UNION SELECT tag_id FROM bookmark_taggings)");
+  run(
+    "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM taggings WHERE tag_id = tags.id) AND NOT EXISTS (SELECT 1 FROM bookmark_taggings WHERE tag_id = tags.id)",
+  );
 }
 
 /** タグ名からタグ ID を得る（なければ作る） */
@@ -511,8 +589,10 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
 }
 
 export function deletePage(id: number) {
-  run("DELETE FROM pages WHERE id = ?", id);
-  deleteUnusedTags();
+  transaction(() => {
+    run("DELETE FROM pages WHERE id = ?", id);
+    deleteUnusedTags();
+  });
 }
 
 // ---- 履歴 ----
@@ -598,24 +678,26 @@ export function restoreDescription(scope: RestoreScope): string {
 
 /** 過去の版の内容に戻す（新しい版として保存される）。タグとフォルダは、版に記録があれば戻す */
 export function restoreRevision(pageId: number, number: number, userId: number | null) {
-  const page = getPage(pageId);
-  const revision = getRevision(pageId, number);
-  if (!page || !revision) throw new NotFoundError("revision not found");
-  const scope = restoreScope(revision);
-  const result = updatePage(
-    pageId,
-    {
-      title: revision.title,
-      body: revision.body,
-      folderId: scope === "full" ? revision.folderId : page.folderId,
-      position: page.position,
-      tags: scope === "titleAndBody" ? tagList(pageId) : revision.tags!,
-      summary: `v${revision.version} に復元`,
-      userId,
-    },
-    page.lockVersion,
-  );
-  return { ...result, version: revision.version };
+  return transaction(() => {
+    const page = getPage(pageId);
+    const revision = getRevision(pageId, number);
+    if (!page || !revision) throw new NotFoundError("revision not found");
+    const scope = restoreScope(revision);
+    const result = updatePage(
+      pageId,
+      {
+        title: revision.title,
+        body: revision.body,
+        folderId: scope === "full" ? revision.folderId : page.folderId,
+        position: page.position,
+        tags: scope === "titleAndBody" ? tagList(pageId) : revision.tags!,
+        summary: `v${revision.version} に復元`,
+        userId,
+      },
+      page.lockVersion,
+    );
+    return { ...result, version: revision.version };
+  });
 }
 
 // ---- 検索・リンク ----

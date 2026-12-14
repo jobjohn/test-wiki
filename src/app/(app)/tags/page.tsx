@@ -4,14 +4,14 @@ import type { Metadata } from "next";
 import { PageTitle } from "@/components/PageTitle";
 import { TagExplorer } from "@/components/TagExplorer";
 import { requireAccess } from "@/lib/access";
-import { tagGraph, tagGraphsByRootFolder } from "@/lib/pages";
+import { tagExplorerData } from "@/lib/pages";
 import { first } from "@/lib/params";
 
 export const metadata: Metadata = { title: "タグ" };
 
 export default async function TagsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAccess();
-  const groups = tagGraphsByRootFolder();
+  const { groups, allGraph } = tagExplorerData();
   if (!groups.length) {
     return (
       <div className="grid gap-5">
@@ -30,5 +30,5 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
   }
 
   const initialFolder = first((await searchParams).folder) || undefined;
-  return <TagExplorer groups={groups} allGraph={tagGraph()} initialFolder={initialFolder} />;
+  return <TagExplorer groups={groups} allGraph={allGraph} initialFolder={initialFolder} />;
 }
