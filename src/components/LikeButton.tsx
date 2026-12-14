@@ -36,6 +36,7 @@ export function LikeButton({ pageId, initial, canLike }: { pageId: number; initi
       disabled={!canLike}
       aria-pressed={canLike ? likes.liked : undefined}
       title={canLike ? undefined : "ログインすると、いいね!できます"}
+      className="max-md:h-11"
     >
       <Heart aria-hidden className={cn(likes.liked && "fill-primary text-primary")} />
       いいね!

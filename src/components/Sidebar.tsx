@@ -90,7 +90,8 @@ function SidebarSearch() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target?.closest("input, textarea, select, [contenteditable]");
-      if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey) {
+      const dialogOpen = document.querySelector('[role="dialog"], [role="alertdialog"]');
+      if (event.key === "/" && !typing && !dialogOpen && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         if (isMobile) {
           setOpenMobile(true);
@@ -217,6 +218,8 @@ export function Sidebar({
         setRenameTarget(null);
         if (result.notice) toast.success(result.notice);
       }
+    } catch {
+      setRenameError("タイトルを変更できませんでした。通信状況を確認してもう一度お試しください。");
     } finally {
       setRenamePending(false);
     }
@@ -235,21 +238,31 @@ export function Sidebar({
         if (result.notice) toast.success(result.notice);
         if (current.pageId === target.id) router.push(result.fallbackHref ?? "/");
       }
+    } catch {
+      toast.error("ページを削除できませんでした。通信状況を確認してもう一度お試しください。");
     } finally {
       setDeletePending(false);
     }
   };
 
-  const { folderChildren, pagesByFolder, parentOf } = useMemo(() => {
+  const { folderChildren, pagesByFolder, parentOf, pageFolderOf } = useMemo(() => {
     const folderChildren = new Map<number | null, TreeData["folders"]>();
     const pagesByFolder = new Map<number | null, TreeData["pages"]>();
     const parentOf = new Map<number, number | null>();
+    const pageFolderOf = new Map<number, number | null>();
     for (const f of tree?.folders ?? []) {
-      folderChildren.set(f.parentId, [...(folderChildren.get(f.parentId) ?? []), f]);
+      const list = folderChildren.get(f.parentId);
+      if (list) list.push(f);
+      else folderChildren.set(f.parentId, [f]);
       parentOf.set(f.id, f.parentId);
     }
-    for (const p of tree?.pages ?? []) pagesByFolder.set(p.folderId, [...(pagesByFolder.get(p.folderId) ?? []), p]);
-    return { folderChildren, pagesByFolder, parentOf };
+    for (const p of tree?.pages ?? []) {
+      const list = pagesByFolder.get(p.folderId);
+      if (list) list.push(p);
+      else pagesByFolder.set(p.folderId, [p]);
+      pageFolderOf.set(p.id, p.folderId);
+    }
+    return { folderChildren, pagesByFolder, parentOf, pageFolderOf };
   }, [tree]);
 
   // 現在開いているページ / フォルダ（新規作成画面の /pages/new などは含めない）
@@ -258,18 +271,18 @@ export function Sidebar({
   const current = useMemo(() => {
     const pageId = currentPageId ? Number(currentPageId) : null;
     const folderId = currentFolderId ? Number(currentFolderId) : null;
-    const startFolder = folderId ?? tree?.pages.find((p) => p.id === pageId)?.folderId ?? null;
+    const startFolder = folderId ?? (pageId !== null ? (pageFolderOf.get(pageId) ?? null) : null);
     const ancestors: number[] = [];
     for (let id = startFolder, guard = 0; id !== null && guard < 100; id = parentOf.get(id) ?? null, guard++) ancestors.push(id);
     return { pageId, folderId, activeFolderId: startFolder, ancestors };
-  }, [currentPageId, currentFolderId, tree, parentOf]);
+  }, [currentPageId, currentFolderId, pageFolderOf, parentOf]);
 
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(current.ancestors));
-  // 別のページへ移動したら、そのページを含むフォルダを開く（手動で開いたものはそのまま）。
-  // 描画中に前回の位置と比べて更新する（effect で後から直すと、閉じた状態が一瞬描画される）
-  const [seenCurrent, setSeenCurrent] = useState(current);
-  if (current !== seenCurrent) {
-    setSeenCurrent(current);
+  // 別のページへ移動したら、そのページを含むフォルダを開く（手動で閉じたフォルダが再検証で勝手に開き直さないよう、遷移先キーで比較する）
+  const routeKey = `${current.pageId ?? ""}:${current.folderId ?? ""}`;
+  const [seenRouteKey, setSeenRouteKey] = useState(routeKey);
+  if (routeKey !== seenRouteKey) {
+    setSeenRouteKey(routeKey);
     if (!current.ancestors.every((id) => expanded.has(id))) setExpanded(new Set([...expanded, ...current.ancestors]));
   }
 
@@ -282,12 +295,28 @@ export function Sidebar({
     });
 
   // ---- ドラッグ＆ドロップでの移動（編集できるユーザーだけ。移動先 null はトップ） ----
+  // クリック時のわずかな指ズレで誤移動しないよう、一定距離以上動かしてからドロップ先を有効にする（一度超えたらそのドラッグ中は有効を維持する）
+  const MIN_DRAG_DISTANCE = 12;
   const [dragging, setDragging] = useState<DragItem | null>(null);
   const [dropTarget, setDropTarget] = useState<number | null | undefined>(undefined);
+  const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const dragActivatedRef = useRef(false);
+  const movingRef = useRef(false);
+
+  const hasDraggedEnough = (e: DragEvent) => {
+    if (dragActivatedRef.current) return true;
+    const origin = dragOriginRef.current;
+    if (!origin) return true;
+    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) >= MIN_DRAG_DISTANCE) {
+      dragActivatedRef.current = true;
+      return true;
+    }
+    return false;
+  };
 
   const canDrop = (item: DragItem | null, target: number | null) => {
     if (!item) return false;
-    if (item.kind === "page") return (tree?.pages.find((p) => p.id === item.id)?.folderId ?? null) !== target;
+    if (item.kind === "page") return (pageFolderOf.get(item.id) ?? null) !== target;
     if ((parentOf.get(item.id) ?? null) === target) return false;
     // 自分自身やサブフォルダの中へは入れられない
     for (let id = target, guard = 0; id !== null && guard < 100; id = parentOf.get(id) ?? null, guard++) if (id === item.id) return false;
@@ -297,12 +326,22 @@ export function Sidebar({
   const endDrag = () => {
     setDragging(null);
     setDropTarget(undefined);
+    dragOriginRef.current = null;
+    dragActivatedRef.current = false;
   };
 
   const move = async (item: DragItem, target: number | null) => {
-    const result = item.kind === "page" ? await movePageAction(item.id, target) : await moveFolderAction(item.id, target);
-    if (result.error) toast.error(`移動できませんでした: ${result.error}`);
-    else if (target !== null) setOpen(target, true);
+    if (movingRef.current) return;
+    movingRef.current = true;
+    try {
+      const result = item.kind === "page" ? await movePageAction(item.id, target) : await moveFolderAction(item.id, target);
+      if (result.error) toast.error(`移動できませんでした: ${result.error}`);
+      else if (target !== null) setOpen(target, true);
+    } catch {
+      toast.error("移動できませんでした。通信状況を確認してもう一度お試しください。");
+    } finally {
+      movingRef.current = false;
+    }
   };
 
   const dragProps = (item: DragItem) =>
@@ -312,6 +351,9 @@ export function Sidebar({
           onDragStart: (e: DragEvent) => {
             e.stopPropagation();
             e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("application/x-wiki-drag", `${item.kind}:${item.id}`);
+            dragOriginRef.current = { x: e.clientX, y: e.clientY };
+            dragActivatedRef.current = false;
             setDragging(item);
           },
           onDragEnd: endDrag,
@@ -323,7 +365,10 @@ export function Sidebar({
       ? {
           "data-drop-target": dropTarget === target || undefined,
           onDragOver: (e: DragEvent) => {
-            if (!canDrop(dragging, target)) return;
+            if (!canDrop(dragging, target) || !hasDraggedEnough(e)) {
+              setDropTarget((t) => (t === target ? undefined : t));
+              return;
+            }
             e.preventDefault();
             e.stopPropagation();
             e.dataTransfer.dropEffect = "move";
@@ -333,7 +378,10 @@ export function Sidebar({
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget((t) => (t === target ? undefined : t));
           },
           onDrop: (e: DragEvent) => {
-            if (!canDrop(dragging, target)) return;
+            if (!canDrop(dragging, target) || !hasDraggedEnough(e)) {
+              endDrag();
+              return;
+            }
             e.preventDefault();
             e.stopPropagation();
             const item = dragging!;
@@ -350,8 +398,13 @@ export function Sidebar({
         const active = current.folderId === folder.id;
         return (
           <Collapsible key={`f${folder.id}`} asChild open={open} onOpenChange={(value) => setOpen(folder.id, value)}>
-            <SidebarMenuItem {...dropProps(folder.id)} className="rounded-md data-drop-target:bg-sidebar-accent data-drop-target:ring-2 data-drop-target:ring-sidebar-ring">
-              <SidebarMenuButton asChild isActive={active}>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={active}
+                {...dropProps(folder.id)}
+                className="data-drop-target:bg-sidebar-accent data-drop-target:ring-2 data-drop-target:ring-sidebar-ring"
+              >
                 <Link href={`/folders/${folder.id}`} aria-current={active ? "page" : undefined} {...dragProps({ kind: "folder", id: folder.id })}>
                   {open ? <FolderOpen aria-hidden /> : <Folder aria-hidden />}
                   <span>{folder.name}</span>
@@ -466,11 +519,14 @@ export function Sidebar({
         </SidebarGroup>
 
         {/* アイコン表示ではツリーを隠す（フォルダ・ページのアイコンだけでは区別がつかない） */}
-        <SidebarGroup
-          className="rounded-md group-data-[collapsible=icon]:hidden data-drop-target:bg-sidebar-accent/50 data-drop-target:ring-2 data-drop-target:ring-sidebar-ring"
-          {...dropProps(null)}
-        >
-          <SidebarGroupLabel>ページ</SidebarGroupLabel>
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+          <SidebarGroupLabel
+            {...dropProps(null)}
+            data-drop-hint={canDrop(dragging, null) || undefined}
+            className="rounded-md data-drop-hint:ring-1 data-drop-hint:ring-sidebar-ring/60 data-drop-target:bg-sidebar-accent data-drop-target:ring-2 data-drop-target:ring-sidebar-ring"
+          >
+            ページ
+          </SidebarGroupLabel>
           {canEdit && (() => {
             const activeFolderName = current.activeFolderId !== null ? tree?.folders.find((f) => f.id === current.activeFolderId)?.name : null;
             const newFolderHref = current.activeFolderId !== null ? `/folders/new?parent_id=${current.activeFolderId}` : "/folders/new";
@@ -562,9 +618,15 @@ export function Sidebar({
                 required
                 maxLength={200}
                 autoFocus
+                aria-invalid={!!renameError}
+                aria-describedby={renameError ? "sidebar-rename-error" : undefined}
                 onFocus={(e) => e.currentTarget.select()}
               />
-              {renameError && <p className="text-xs text-destructive">{renameError}</p>}
+              {renameError && (
+                <p id="sidebar-rename-error" role="alert" className="text-xs text-destructive">
+                  {renameError}
+                </p>
+              )}
             </Field>
             <DialogFooter>
               <DialogClose asChild>
@@ -589,7 +651,14 @@ export function Sidebar({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletePending}>キャンセル</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={deletePending} onClick={() => void confirmDelete()}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deletePending}
+              onClick={(event) => {
+                event.preventDefault();
+                void confirmDelete();
+              }}
+            >
               {deletePending ? "移動中..." : "削除する"}
             </AlertDialogAction>
           </AlertDialogFooter>

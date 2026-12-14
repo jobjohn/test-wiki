@@ -197,7 +197,7 @@ function buildDecorations(view: EditorView): DecorationSet {
             return;
           case "Image": {
             const m = IMAGE_RE.exec(doc.sliceString(node.from, node.to));
-            if (m && SAFE_SRC.test(m[2]) && !isEditing(node.from, node.to)) {
+            if (m && SAFE_SRC.test(m[2]) && !isActive(node.from)) {
               decos.push(Decoration.replace({ widget: new ImageWidget(m[2], m[1]) }).range(node.from, node.to));
               return false;
             }
@@ -313,7 +313,7 @@ const wrapWith =
     dispatch(
       state.update(
         state.changeByRange((r) => {
-          const before = state.sliceDoc(r.from - n, r.from);
+          const before = r.from >= n ? state.sliceDoc(r.from - n, r.from) : "";
           const after = state.sliceDoc(r.to, r.to + n);
           if (before === mark && after === mark) {
             return {
@@ -457,8 +457,8 @@ export function MarkdownEditor({
               callbacks.current.onDragActive?.(true);
               return true;
             },
-            dragleave() {
-              callbacks.current.onDragActive?.(false);
+            dragleave(event, view) {
+              if (!view.dom.contains(event.relatedTarget as Node | null)) callbacks.current.onDragActive?.(false);
               return false;
             },
             drop(event, view) {

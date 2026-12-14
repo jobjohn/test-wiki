@@ -29,30 +29,32 @@ export function SettingsTabs({ active, isAdmin }: { active?: SettingsTab; isAdmi
   return (
     <div className="grid shrink-0 gap-3">
       <PageTitle icon={SettingsIcon}>設定</PageTitle>
-      <nav aria-label="設定の切り替え">
-        <div className="inline-flex h-9 w-fit items-center rounded-lg bg-muted p-[3px] text-muted-foreground">
-          {visible.map(({ id, href, label, icon: Icon }) => {
-            const isActive = id === current;
-            return (
-              <Link
-                key={id}
-                href={href}
-                scroll={false}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&_svg]:size-4 [&_svg]:shrink-0",
-                  isActive
-                    ? "bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30"
-                    : "text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground",
-                )}
-              >
-                <Icon aria-hidden />
-                {label}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+      {visible.length > 1 && (
+        <nav aria-label="設定の切り替え">
+          <div className="inline-flex h-9 max-w-full items-center overflow-x-auto rounded-lg bg-muted p-[3px] text-muted-foreground max-md:h-11">
+            {visible.map(({ id, href, label, icon: Icon }) => {
+              const isActive = id === current;
+              return (
+                <Link
+                  key={id}
+                  href={href}
+                  scroll={false}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&_svg]:size-4 [&_svg]:shrink-0",
+                    isActive
+                      ? "bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30"
+                      : "text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground",
+                  )}
+                >
+                  <Icon aria-hidden />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

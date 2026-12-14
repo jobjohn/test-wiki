@@ -113,6 +113,10 @@ test("アクティブなフォルダに作成でき、ページやフォルダ�
   await sidebar.getByRole("link", { name: pageTitle, exact: true }).dragTo(sidebar.getByText("ページ", { exact: true }));
   await expect(folderRow.getByRole("link", { name: pageTitle, exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: pageTitle, exact: true })).toBeVisible();
+
+  // 親フォルダを自分の子フォルダ（フォルダ B）へは移動できない
+  await sidebar.getByRole("link", { name: folderA, exact: true }).dragTo(folderRow.getByRole("link", { name: folderB, exact: true }));
+  await expect(folderRow.getByRole("link", { name: folderB, exact: true })).toBeVisible();
 });
 
 test("サイドバーのページを右クリックしてタイトル変更・編集・削除ができる", async ({ page }) => {

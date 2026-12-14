@@ -49,8 +49,10 @@ export function BookmarkDialog({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const isOpen = open ?? innerOpen;
   const setOpen = (value: boolean) => {
+    if (!value && submitting) return;
     setInnerOpen(value);
     onOpenChange?.(value);
   };
@@ -65,7 +67,18 @@ export function BookmarkDialog({
           <DialogDescription>URL を入力すると、サイトのタイトルを自動で取得します。</DialogDescription>
         </DialogHeader>
         {/* 閉じるとフォームごと破棄されるので、次に開いたときは初期値から始まる */}
-        {isOpen && <BookmarkForm initial={initial} tagSuggestions={tagSuggestions} onSaved={() => setOpen(false)} />}
+        {isOpen && (
+          <BookmarkForm
+            initial={initial}
+            tagSuggestions={tagSuggestions}
+            onPendingChange={setSubmitting}
+            onSaved={() => {
+              setSubmitting(false);
+              setInnerOpen(false);
+              onOpenChange?.(false);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -73,19 +86,35 @@ export function BookmarkDialog({
 
 type FetchState = { status: "idle" } | { status: "loading" } | { status: "done"; message?: string };
 
-function BookmarkForm({ initial, tagSuggestions, onSaved }: { initial: BookmarkFormValues; tagSuggestions: string[]; onSaved: () => void }) {
-  const [state, action] = useActionState(saveBookmarkAction, {});
+function BookmarkForm({
+  initial,
+  tagSuggestions,
+  onPendingChange,
+  onSaved,
+}: {
+  initial: BookmarkFormValues;
+  tagSuggestions: string[];
+  onPendingChange: (pending: boolean) => void;
+  onSaved: () => void;
+}) {
+  const [state, action, pending] = useActionState(saveBookmarkAction, {});
   const [url, setUrl] = useState(initial.url);
   const [title, setTitle] = useState(initial.title);
   const [descriptionMd, setDescriptionMd] = useState(initial.descriptionMd);
   const [tags, setTags] = useState(initial.tags);
   const [faviconUrl, setFaviconUrl] = useState(initial.faviconUrl);
-  const [fetchState, setFetchState] = useState<FetchState>({ status: "idle" });
+  const shouldPrefetch = initial.id === null && initial.url.trim() !== "" && !initial.faviconUrl && !!parseHttpUrl(initial.url.trim());
+  const [fetchState, setFetchState] = useState<FetchState>(() => (shouldPrefetch ? { status: "loading" } : { status: "idle" }));
   const [duplicate, setDuplicate] = useState<{ id: number; title: string } | null>(null);
   // 利用者がタイトルを入力したら、自動取得の結果で上書きしない
   const titleTouched = useRef(initial.title !== "");
   const lastFetched = useRef(initial.url.trim());
   const requestId = useRef(0);
+
+  useEffect(() => {
+    onPendingChange(pending);
+    return () => onPendingChange(false);
+  }, [pending, onPendingChange]);
 
   useEffect(() => {
     // 成功の通知は、サーバーアクションが画面共通の通知（フラッシュ）で出す
@@ -97,13 +126,14 @@ function BookmarkForm({ initial, tagSuggestions, onSaved }: { initial: BookmarkF
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  const lookup = async () => {
-    const value = url.trim();
+  const lookup = async (targetUrl = url) => {
+    const value = targetUrl.trim();
     if (value === lastFetched.current) return;
     lastFetched.current = value;
     const id = ++requestId.current;
     setDuplicate(null);
     if (!parseHttpUrl(value)) {
+      setFaviconUrl(null);
       setFetchState(value ? { status: "done", message: "URL は http:// または https:// で始まる形式で入力してください。" } : { status: "idle" });
       return;
     }
@@ -120,6 +150,26 @@ function BookmarkForm({ initial, tagSuggestions, onSaved }: { initial: BookmarkF
       setFetchState({ status: "done", message: "タイトルを取得できませんでした。手動で入力してください。" });
     }
   };
+
+  // 自動収集リンクなど URL 入りで新規登録を開いたときは、ファビコンと重複チェックを自動実行する
+  useEffect(() => {
+    if (!shouldPrefetch) return;
+    const id = ++requestId.current;
+    fetchUrlMetadataAction(initial.url.trim(), initial.id)
+      .then((result) => {
+        if (id !== requestId.current) return;
+        setDuplicate(result.duplicate ?? null);
+        setFaviconUrl(result.favicon ?? null);
+        if (result.title && !titleTouched.current) setTitle(result.title);
+        setFetchState({ status: "done", message: result.error });
+      })
+      .catch(() => {
+        if (id !== requestId.current) return;
+        setFetchState({ status: "done", message: "タイトルを取得できませんでした。手動で入力してください。" });
+      });
+    // マウント時の 1 回のみ実行
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <form action={action}>
@@ -212,7 +262,7 @@ function BookmarkForm({ initial, tagSuggestions, onSaved }: { initial: BookmarkF
 
         <DialogFooter>
           <DialogClose asChild>
-            <Button type="button" variant="outline">
+            <Button type="button" variant="outline" disabled={pending}>
               キャンセル
             </Button>
           </DialogClose>

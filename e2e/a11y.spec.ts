@@ -20,10 +20,15 @@ async function expectNoViolations(page: Page) {
 
 // ログイン済みの状態（Cookie）を 1 回だけ作り、各テストで新しいコンテキストに読み込む
 let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
-async function loggedInPage(browser: Browser): Promise<Page> {
+async function withLoggedInPage(browser: Browser, fn: (page: Page) => Promise<void>) {
   // axe はフレームごとに調べるため、browser.newPage() ではなくコンテキストからページを作る
   const context = await browser.newContext({ storageState });
-  return context.newPage();
+  try {
+    const page = await context.newPage();
+    await fn(page);
+  } finally {
+    await context.close();
+  }
 }
 
 // smoke.spec.ts（初期設定・ページの作成）の後に、同じ DB で実行される（playwright.config.ts の a11y プロジェクト）
@@ -47,36 +52,38 @@ test.describe("アクセシビリティ（axe）", () => {
   });
 
   test("ホーム（本文へスキップのリンクで本文へ移れる）", async ({ browser }) => {
-    const page = await loggedInPage(browser);
-    await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "サイドバー" })).toBeVisible();
-    await expectNoViolations(page);
+    await withLoggedInPage(browser, async (page) => {
+      await page.goto("/");
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "サイドバー" })).toBeVisible();
+      await expectNoViolations(page);
 
-    await page.keyboard.press("Tab");
-    const skip = page.getByRole("link", { name: "本文へスキップ" });
-    await expect(skip).toBeFocused();
-    await expect(skip).toBeInViewport();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#main-content")).toBeFocused();
+      await page.keyboard.press("Tab");
+      const skip = page.getByRole("link", { name: "本文へスキップ" });
+      await expect(skip).toBeFocused();
+      await expect(skip).toBeInViewport();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#main-content")).toBeFocused();
+    });
   });
 
   test("検索・ページの表示・編集・履歴", async ({ browser }) => {
-    const page = await loggedInPage(browser);
-    await page.goto(`/search?q=${encodeURIComponent("E2E")}`);
-    await expectNoViolations(page);
+    await withLoggedInPage(browser, async (page) => {
+      await page.goto(`/search?q=${encodeURIComponent("E2E")}`);
+      await expectNoViolations(page);
 
-    await page.getByRole("main").getByRole("link", { name: TITLE }).click();
-    await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
-    const url = page.url();
-    await expectNoViolations(page);
+      await page.getByRole("main").getByRole("link", { name: TITLE }).click();
+      await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
+      const url = page.url();
+      await expectNoViolations(page);
 
-    await page.goto(`${url}/edit`);
-    await expect(page.locator("#body")).toBeVisible();
-    await expectNoViolations(page);
+      await page.goto(`${url}/edit`);
+      await expect(page.locator("#body")).toBeVisible();
+      await expectNoViolations(page);
 
-    await page.goto(`${url}/revisions`);
-    await expectNoViolations(page);
+      await page.goto(`${url}/revisions`);
+      await expectNoViolations(page);
+    });
   });
 
   test("狭い画面のロゴと、Markdown のチェック・コード・表", async ({ browser }) => {
@@ -110,9 +117,10 @@ test.describe("アクセシビリティ（axe）", () => {
   });
 
   test("404 画面", async ({ browser }) => {
-    const page = await loggedInPage(browser);
-    await page.goto("/pages/999999");
-    await expect(page.getByRole("main")).toHaveCount(1);
-    await expectNoViolations(page);
+    await withLoggedInPage(browser, async (page) => {
+      await page.goto("/pages/999999");
+      await expect(page.getByRole("main")).toHaveCount(1);
+      await expectNoViolations(page);
+    });
   });
 });

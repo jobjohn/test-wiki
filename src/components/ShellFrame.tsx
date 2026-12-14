@@ -44,7 +44,7 @@ export function ShellFrame({
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* 狭い画面ではサイドバーがドロワーになるため、開くための最小限のバーだけ上に残す */}
-          <header className="sticky top-0 z-30 flex h-(--header-height) items-center gap-2 border-b bg-background px-3 md:hidden">
+          <header className="sticky top-0 z-30 flex h-(--header-height) items-center gap-2 border-b bg-background px-3 md:hidden print:hidden">
             <SidebarTrigger className="size-11" />
             <Button variant="ghost" asChild className="min-w-0">
               <Link href="/" aria-label={wikiName}>

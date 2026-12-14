@@ -132,6 +132,8 @@ export function PageForm({
 
   const [dragOver, setDragOver] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const uploading = uploadingCount > 0;
 
   const formRef = useRef<HTMLFormElement>(null);
   const staySubmitRef = useRef<HTMLButtonElement>(null);
@@ -198,32 +200,46 @@ export function PageForm({
   };
 
   const openSaveDialog = () => {
+    if (uploading) {
+      toast.error("ファイルのアップロードが完了してから保存してください。");
+      return;
+    }
     // タイトル未入力などは、ダイアログを開く前にその場で知らせる
     if (formRef.current?.reportValidity()) setSaveDialogOpen(true);
   };
 
   // 保存してもこの画面に留まり、続けて編集できる
   const confirmSave = () => {
+    if (uploading) {
+      toast.error("ファイルのアップロードが完了してから保存してください。");
+      return;
+    }
     setSaveDialogOpen(false);
     formRef.current?.requestSubmit(staySubmitRef.current);
   };
 
   // Ctrl / ⌘ + S は「保存」ボタンと同じ（ダイアログを開く。開いているときは保存する）
+  const saveHandlersRef = useRef({ pending, saveDialogOpen, openSaveDialog, confirmSave });
+  useEffect(() => {
+    saveHandlersRef.current = { pending, saveDialogOpen, openSaveDialog, confirmSave };
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        if (event.repeat || pending) return;
-        if (saveDialogOpen) confirmSave();
-        else openSaveDialog();
+        const { pending: isPending, saveDialogOpen: isOpen, openSaveDialog: open, confirmSave: save } = saveHandlersRef.current;
+        if (event.repeat || isPending) return;
+        if (isOpen) save();
+        else open();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   const uploadFiles = async (files: File[]) => {
     if (!files.length) return;
+    setUploadingCount((c) => c + files.length);
     // 続けて貼り付けると同じ名前（image.png など）になるので、目印は毎回違うものにする
     const batch = Date.now().toString(36);
     const entries = files.map((file, idx) => ({
@@ -240,8 +256,12 @@ export function PageForm({
         replacement = json.markdown;
       } catch (error) {
         toast.error(`${file.name} のアップロードに失敗しました: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        setUploadingCount((c) => Math.max(0, c - 1));
       }
-      setBody((prev) => prev.replace(`${placeholder}\n`, replacement ? `${replacement}\n` : "").replace(placeholder, replacement));
+      setBody((prev) =>
+        prev.replace(`${placeholder}\n`, () => (replacement ? `${replacement}\n` : "")).replace(placeholder, () => replacement),
+      );
     }
   };
 
@@ -252,13 +272,14 @@ export function PageForm({
     setBody(latest.body);
     setFolderId(latest.folderId);
     setPosition(latest.position);
+    setSummary("");
     setLockVersion(latest.lockVersion);
     setBaseline({
       title: latest.title,
       body: latest.body,
       folderId: latest.folderId,
       position: latest.position,
-      tags: latest.tags,
+      tags: (frontMatterTags(latest.body) ?? []).join(", "),
     });
     setConflictDismissed(true);
   };
@@ -305,16 +326,22 @@ export function PageForm({
       </Button>
       {onExit ? (
         dirty || pending ? (
-          <Button
-            type="button"
-            className="shrink-0 max-md:size-11 max-md:px-0"
-            disabled={pending}
-            aria-busy={pending}
-            onClick={openSaveDialog}
-          >
-            {pending ? <Spinner aria-hidden /> : <Save aria-hidden />}
-            <span className="max-md:sr-only">{pending ? "保存中..." : "保存"}</span>
-          </Button>
+          <>
+            <Button
+              type="button"
+              className="shrink-0 max-md:size-11 max-md:px-0"
+              disabled={pending || uploading}
+              aria-busy={pending || uploading}
+              onClick={openSaveDialog}
+            >
+              {pending || uploading ? <Spinner aria-hidden /> : <Save aria-hidden />}
+              <span className="max-md:sr-only">{pending ? "保存中..." : uploading ? "アップロード中..." : "保存"}</span>
+            </Button>
+            <Button type="button" variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" disabled={pending} onClick={requestExit}>
+              <X className="md:hidden" aria-hidden />
+              <span className="max-md:sr-only">キャンセル</span>
+            </Button>
+          </>
         ) : (
           <Button type="button" variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" onClick={requestExit}>
             <X className="md:hidden" aria-hidden />
@@ -326,12 +353,12 @@ export function PageForm({
           <Button
             type="button"
             className="shrink-0 max-md:size-11 max-md:px-0"
-            disabled={pending}
-            aria-busy={pending}
+            disabled={pending || uploading}
+            aria-busy={pending || uploading}
             onClick={openSaveDialog}
           >
-            {pending ? <Spinner aria-hidden /> : <Save aria-hidden />}
-            <span className="max-md:sr-only">{pending ? "保存中..." : "保存"}</span>
+            {pending || uploading ? <Spinner aria-hidden /> : <Save aria-hidden />}
+            <span className="max-md:sr-only">{pending ? "保存中..." : uploading ? "アップロード中..." : "保存"}</span>
           </Button>
           <Button variant="outline" className="shrink-0 max-md:size-11 max-md:px-0" asChild>
             <Link href={currentPageId !== null ? `/pages/${currentPageId}` : cancelHref}>
@@ -346,13 +373,19 @@ export function PageForm({
 
   const feedbackBanners = (
     <>
-      <FormErrors errors={state.errors} />
+      {!(state.conflict && conflictDismissed) && <FormErrors errors={state.errors} />}
       {state.conflict && !conflictDismissed && (
         <Alert variant="destructive" className="shrink-0 gap-y-2">
           <TriangleAlert aria-hidden />
           <AlertTitle>あなたが保存しようとした本文（コピーして残しておけます）</AlertTitle>
           <AlertDescription className="w-full gap-3">
-            <Textarea readOnly rows={8} value={state.conflict.yourBody} onFocus={(e) => e.currentTarget.select()} />
+            <Textarea
+              readOnly
+              rows={8}
+              aria-label="あなたが保存しようとした本文"
+              value={state.conflict.yourBody}
+              onFocus={(e) => e.currentTarget.select()}
+            />
             <Button type="button" variant="outline" onClick={loadLatest}>
               最新の内容を読み込む（この画面の編集内容は置き換わります）
             </Button>

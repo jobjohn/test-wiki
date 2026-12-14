@@ -377,5 +377,5 @@
 }
 
 @media print {
-  header, [data-slot="sidebar"], .print\:hidden { display: none !important; }
+  [data-slot="sidebar"], .print\:hidden { display: none !important; }
 }

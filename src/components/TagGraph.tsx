@@ -13,7 +13,7 @@ export interface TagGraphData {
 
 const COLORS = { page: 0x94a3b8, tag: 0x8b5cf6 };
 
-function labelSprite(text: string, color: string): THREE.Sprite {
+function labelCanvas(text: string, color: string): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   const font = "500 40px system-ui, sans-serif";
@@ -24,6 +24,11 @@ function labelSprite(text: string, color: string): THREE.Sprite {
   ctx.fillStyle = color;
   ctx.textBaseline = "middle";
   ctx.fillText(text, 4, 26);
+  return canvas;
+}
+
+function labelSprite(text: string, color: string): THREE.Sprite {
+  const canvas = labelCanvas(text, color);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
@@ -37,21 +42,34 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
   const router = useRouter();
 
   useEffect(() => {
-    const el = ref.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const el = ref.current;
+    if (!el) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      const notice = document.createElement("div");
+      notice.className = "flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground";
+      notice.textContent = "この環境では 3D グラフを表示できません。下のタグ一覧からページを開けます。";
+      el.appendChild(notice);
+      return () => notice.remove();
+    }
+    const width = el.clientWidth || 1;
+    const height = el.clientHeight || 1;
     renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setSize(el.clientWidth, el.clientHeight);
+    renderer.setSize(width, height);
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.add(new THREE.AmbientLight(0xffffff, 1.5), new THREE.DirectionalLight(0xffffff, 2));
-    const camera = new THREE.PerspectiveCamera(60, el.clientWidth / el.clientHeight, 1, 5000);
+    const camera = new THREE.PerspectiveCamera(60, width / height, 1, 5000);
     camera.position.z = 50 + 25 * Math.sqrt(data.nodes.length);
     camera.add(new THREE.PointLight(0xffffff, 1));
     scene.add(camera);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.autoRotate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const baseAutoRotate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    controls.autoRotate = baseAutoRotate;
     controls.autoRotateSpeed = 0.6;
 
     const index = new Map(data.nodes.map((n, i) => [n.id, i]));
@@ -62,7 +80,7 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
       degree[b]++;
     }
 
-    const textColor = getComputedStyle(el).color;
+    let textColor = getComputedStyle(el).color;
     const sphere = new THREE.SphereGeometry(1, 24, 16);
     const materials = { page: new THREE.MeshStandardMaterial({ color: COLORS.page }), tag: new THREE.MeshStandardMaterial({ color: COLORS.tag }) };
     const meshes = data.nodes.map((node, i) => {
@@ -70,6 +88,7 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
       mesh.scale.setScalar((node.kind === "tag" ? 3 : 2) + Math.sqrt(degree[i]) * 0.8);
       mesh.position.randomDirection().multiplyScalar(Math.random() * 10 * Math.sqrt(data.nodes.length));
       mesh.userData.href = node.href;
+      mesh.userData.label = node.label;
       const label = labelSprite(node.label, textColor);
       label.position.y = 1.6;
       label.scale.divideScalar(mesh.scale.x);
@@ -82,6 +101,24 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
     lineGeometry.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
     const lineMaterial = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.5 });
     scene.add(new THREE.LineSegments(lineGeometry, lineMaterial));
+
+    // 表示モード（ライト／ダーク）が切り替わったらラベルの文字色を描き直す
+    const syncLabelColor = () => {
+      const nextColor = getComputedStyle(el).color;
+      if (nextColor === textColor) return;
+      textColor = nextColor;
+      for (const mesh of meshes) {
+        const sprite = mesh.children[0] as THREE.Sprite;
+        const canvas = labelCanvas(mesh.userData.label as string, textColor);
+        const nextTex = new THREE.CanvasTexture(canvas);
+        nextTex.colorSpace = THREE.SRGBColorSpace;
+        sprite.material.map?.dispose();
+        sprite.material.map = nextTex;
+        sprite.material.needsUpdate = true;
+      }
+    };
+    const themeObserver = new MutationObserver(syncLabelColor);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
 
     // 力学モデル: 点どうしは反発し、線はばねで引き合い、全体は中心へ寄る。alpha が下がりきったら止める
     // shortcut: 反発は全ペアの総当たり（O(n²)）。数千ページで重くなったら Barnes-Hut などに替える
@@ -125,26 +162,36 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
       renderer.render(scene, camera);
     });
 
-    // クリック（ドラッグでの回転とは区別する）で、そのページ・タグを開く
+    // クリック（ドラッグでの回転とは区別する）で、そのページ・タグを開く（球・ラベル文字の両方に対応）
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const hit = (e: PointerEvent) => {
+    const hitHref = (e: PointerEvent): string | null => {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      return raycaster.intersectObjects(meshes, false)[0]?.object;
+      const obj = raycaster.intersectObjects(meshes, true)[0]?.object;
+      let cur: THREE.Object3D | null | undefined = obj;
+      while (cur) {
+        if (typeof cur.userData.href === "string") return cur.userData.href;
+        cur = cur.parent;
+      }
+      return null;
     };
     let down = { x: 0, y: 0 };
-    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onDown = (e: PointerEvent) => {
+      if (e.button === 0) down = { x: e.clientX, y: e.clientY };
+    };
     const onUp = (e: PointerEvent) => {
+      if (e.button !== 0) return;
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
-      const target = hit(e);
-      if (target) router.push(target.userData.href as string);
+      const href = hitHref(e);
+      if (href) router.push(href);
     };
     const onMove = (e: PointerEvent) => {
-      const over = hit(e);
+      const over = hitHref(e);
       renderer.domElement.style.cursor = over ? "pointer" : "grab";
-      controls.autoRotate &&= !over;
+      controls.autoRotate = baseAutoRotate && !over;
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -159,6 +206,7 @@ export function TagGraph({ data, className }: { data: TagGraphData; className?: 
     resize.observe(el);
 
     return () => {
+      themeObserver.disconnect();
       resize.disconnect();
       renderer.setAnimationLoop(null);
       controls.dispose();

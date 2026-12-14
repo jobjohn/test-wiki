@@ -1,10 +1,13 @@
 "use client";
 
 import { ChevronDown, FileText, Folder, Layers, Tag, Tags as TagsIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { PageTitle } from "@/components/PageTitle";
-import { TagGraph, type TagGraphData } from "@/components/TagGraph";
+import type { TagGraphData } from "@/components/TagGraph";
+
+const TagGraph = dynamic(() => import("@/components/TagGraph").then((m) => m.TagGraph), { ssr: false });
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +75,11 @@ export function TagExplorer({
 
   const stored = useSyncExternalStore(subscribeStorage, readStoredFolder, () => null);
   const [picked, setPicked] = useState<string | null>(() => (isValidKey(initialFolder) ? initialFolder : null));
+  const [seenInitialFolder, setSeenInitialFolder] = useState(initialFolder);
+  if (initialFolder !== seenInitialFolder) {
+    setSeenInitialFolder(initialFolder);
+    setPicked(isValidKey(initialFolder) ? initialFolder : null);
+  }
 
   // URL クエリ（?folder=...）で明示的に開いた場合も最後に開いたルートフォルダとして記憶する
   useEffect(() => {
@@ -145,9 +153,9 @@ export function TagExplorer({
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-4 md:px-8 md:pb-6">
         {activeGroup ? (
-          <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto">
+          <div className="pointer-events-auto flex max-h-36 flex-wrap gap-2 overflow-y-auto">
             {activeGroup.tags.map((tag) => (
-              <Badge key={tag.id} variant="highlight" asChild className="pointer-events-auto shadow-xs backdrop-blur-sm">
+              <Badge key={tag.id} variant="highlight" asChild className="shadow-xs backdrop-blur-sm">
                 <Link href={tagLink(tag.name, activeGroup.folderId)}>
                   <Tag aria-hidden />
                   {tag.name} {tag.count}
@@ -156,17 +164,17 @@ export function TagExplorer({
             ))}
           </div>
         ) : (
-          <div className="grid max-h-44 gap-2 overflow-y-auto">
+          <div className="pointer-events-auto grid max-h-44 gap-2 overflow-y-auto">
             {groups.map((group) => {
               const Icon = group.folderId === null ? FileText : Folder;
               return (
                 <div key={keyOfGroup(group.folderId)} className="flex flex-wrap items-center gap-1.5">
-                  <span className="pointer-events-auto inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-0.5 text-xs font-medium text-muted-foreground shadow-xs backdrop-blur-sm">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-0.5 text-xs font-medium text-muted-foreground shadow-xs backdrop-blur-sm">
                     <Icon className="size-3 shrink-0" aria-hidden />
                     {group.folderName}
                   </span>
                   {group.tags.map((tag) => (
-                    <Badge key={tag.id} variant="highlight" asChild className="pointer-events-auto shadow-xs backdrop-blur-sm">
+                    <Badge key={tag.id} variant="highlight" asChild className="shadow-xs backdrop-blur-sm">
                       <Link href={tagLink(tag.name, group.folderId)}>
                         <Tag aria-hidden />
                         {tag.name} {tag.count}

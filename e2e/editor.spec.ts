@@ -50,6 +50,12 @@ test.describe("本文の見たまま編集", () => {
     // 飾りの内側にカーソルを戻すと、記号を出して編集できる
     for (let i = 0; i < "]] 後".length + 2; i++) await page.keyboard.press("ArrowLeft");
     await expect(body).toContainText("[[ページ名]]");
+
+    // Cmd/Ctrl+B で太字にしてもサイドバーが開閉されない
+    const sidebar = page.locator("[data-slot=sidebar]");
+    const beforeState = await sidebar.getAttribute("data-state");
+    await page.keyboard.press("ControlOrMeta+b");
+    await expect(sidebar).toHaveAttribute("data-state", beforeState ?? "expanded");
   });
 
   test("タグを追加・削除すると、エディタ本文に生の front matter を出さずに送信値へ反映される", async () => {
@@ -130,6 +136,11 @@ test.describe("本文の見たまま編集", () => {
     // カーソルのない行では画像そのものを表示する
     await page.locator("#title").click();
     await expect(page.locator(".cm-lp-image")).toHaveCount(2);
+
+    // 画像の行へカーソルを戻すと生の Markdown が現れて再編集できる
+    await body.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await expect(body).toContainText("![image.png](");
   });
 
   test("記事の閲覧画面からページ遷移せずにシームレスに編集・保存し、閲覧へ戻れる", async () => {
@@ -175,5 +186,13 @@ test.describe("本文の見たまま編集", () => {
     await alertDialog.getByRole("button", { name: "編集を続ける" }).click();
     await expect(alertDialog).toBeHidden();
     await expect(page).toHaveURL(viewUrl);
+
+    // 未保存の変更がある状態から「キャンセル」→確認ダイアログで破棄して閲覧に戻れる
+    await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+    await expect(alertDialog).toBeVisible();
+    await alertDialog.getByRole("button", { name: "閲覧に戻る" }).click();
+    await expect(alertDialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "編集", exact: true })).toBeVisible();
+    await expect(page.locator("article .markdown-body")).toContainText("インラインで更新した本文");
   });
 });

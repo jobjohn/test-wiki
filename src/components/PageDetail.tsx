@@ -1,12 +1,17 @@
 "use client";
 
 import { Pencil } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { LikeButton } from "./LikeButton";
 import { PageActions } from "./PageActions";
-import { PageForm, type PageFormValues } from "./PageForm";
+import type { PageFormValues } from "./PageForm";
 import { PageTitle } from "./PageTitle";
+
+const PageForm = dynamic(() => import("./PageForm").then((m) => m.PageForm), {
+  loading: () => <div className="py-8 text-sm text-muted-foreground">エディタを読み込み中...</div>,
+});
 
 /** 記事の閲覧と、同じレイアウトのままシームレスに切り替わるインライン編集をまとめる */
 export function PageDetail({
@@ -44,7 +49,8 @@ export function PageDetail({
   useEffect(() => {
     if (!editable || editing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "e" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "e" || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();

@@ -106,13 +106,20 @@ export function TagPicker({
       className="flex flex-wrap items-center gap-1.5"
       onPointerDown={() => {
         pointerDownInsideRef.current = true;
-        window.addEventListener(
-          "pointerup",
-          () => {
-            pointerDownInsideRef.current = false;
-          },
-          { once: true },
-        );
+        const controller = new AbortController();
+        const reset = () => {
+          pointerDownInsideRef.current = false;
+          controller.abort();
+        };
+        window.addEventListener("pointerup", reset, { signal: controller.signal });
+        window.addEventListener("pointercancel", reset, { signal: controller.signal });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          closePopover();
+          inputRef.current?.focus();
+        }
       }}
       onBlur={(e) => {
         if (pointerDownInsideRef.current) return;
