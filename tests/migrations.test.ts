@@ -204,7 +204,7 @@ describe("マイグレーション", () => {
       at("index_sessions_on_expires_at"),
       at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([8, 7, 6, 5, 4].map((n) => MIGRATIONS.length - n));
+    expect(order).toEqual([9, 8, 7, 6, 5].map((n) => MIGRATIONS.length - n));
   });
 
   it("obsidian-tags-front-matter 移行で旧形式（tags: a b）を Obsidian YAML リストへ変換し、既存 Obsidian 形式は保つ", () => {
@@ -239,7 +239,7 @@ describe("マイグレーション", () => {
   it("フォルダ・アップロード・リビジョン参照用の索引を追加する", () => {
     const db = new DatabaseSync(":memory:");
     const index = MIGRATIONS.findIndex((sql) => sql.includes("index_folders_on_parent_id"));
-    expect(index).toBe(MIGRATIONS.length - 1);
+    expect(index).toBeGreaterThan(MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter")));
     for (const sql of MIGRATIONS.slice(0, index + 1)) db.exec(sql);
     const names = (
       db
@@ -249,5 +249,32 @@ describe("マイグレーション", () => {
       .map((r) => r.name)
       .sort();
     expect(names).toEqual(["index_folders_on_parent_id", "index_revisions_on_user_id", "index_uploads_on_created_at_id"]);
+  });
+
+  it("ページ内外部リンクの索引テーブルを追加し、既存ページの Markdown から自動バックフィルする", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const index = MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_external_links"));
+    expect(index).toBe(MIGRATIONS.length - 1);
+    for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
+    const ts = "2026-04-15T00:00:00.000Z";
+    db.prepare("INSERT INTO pages (title, title_key, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+      "既存ページ",
+      "既存ページ",
+      "参考: [公式サイト](https://backfill.example.com/guide/) と `https://code.example.com/`",
+      ts,
+      ts,
+    );
+
+    db.exec(MIGRATIONS[index]);
+    MIGRATION_BACKFILLS[index]?.(db);
+
+    const rows = db.prepare("SELECT page_id, normalized_url, label FROM page_external_links").all();
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { page_id: 1, normalized_url: "https://backfill.example.com/guide", label: "公式サイト" },
+    ]);
+    // ページを消すと外部キー CASCADE で索引も消える
+    db.prepare("DELETE FROM pages WHERE id = 1").run();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM page_external_links").get()).toEqual(expect.objectContaining({ n: 0 }));
   });
 });

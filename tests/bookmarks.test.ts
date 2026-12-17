@@ -15,7 +15,9 @@ import {
 } from "@/lib/bookmarks";
 import { extractMarkdownLinks } from "@/lib/markdown-links";
 import { NotFoundError, StaleError, ValidationError } from "@/lib/errors";
-import { createPage, deletePage, findTagByName, listTagNames, tagList, updatePage } from "@/lib/pages";
+import { createPage, deletePage, findTagByName, getPage, listTagNames, tagList, updatePage } from "@/lib/pages";
+import { get } from "@/lib/db";
+import { restoreTrashItem, trashPage } from "@/lib/trash";
 import { createUser, deleteUser } from "@/lib/users";
 
 const input = (overrides: Partial<BookmarkInput> = {}): BookmarkInput => ({
@@ -349,5 +351,40 @@ describe("Markdown リンクのクロール", () => {
     expect(listCrawledLinks({ query: "SQLite" }).links.map((l) => l.title)).toEqual(["SQLite"]);
     expect(listCrawledLinks({ tag: "フロント" }).links.map((l) => l.title)).toEqual(["Next.js ドキュメント"]);
     expect(listCrawledLinks({ tag: "DB", sort: "title" }).links.map((l) => l.title)).toEqual(["Next.js ドキュメント", "SQLite"]);
+
+    // ページネーション（limit / offset / total）が正しく動く
+    const page1 = listCrawledLinks({ tag: "DB", sort: "title", limit: 1, offset: 0 });
+    const page2 = listCrawledLinks({ tag: "DB", sort: "title", limit: 1, offset: 1 });
+    expect(page1.total).toBe(2);
+    expect(page1.links.map((l) => l.title)).toEqual(["Next.js ドキュメント"]);
+    expect(page2.links.map((l) => l.title)).toEqual(["SQLite"]);
+  });
+
+  it("ページの更新・ゴミ箱移動・復元に外部リンク索引が追従する", () => {
+    const id = createPage({
+      title: "索引追従テスト",
+      body: "[初期リンク](https://sync-init.example.com/)",
+      folderId: null,
+      position: 0,
+      tags: "",
+      userId: null,
+    });
+    expect(listCrawledLinks({ query: "sync-init" }).total).toBe(1);
+
+    // 本文を更新すると古いリンクは消え、新しいリンクが索引へ入る
+    updatePage(
+      id,
+      { title: "索引追従テスト", body: "[更新後リンク](https://sync-updated.example.com/)", folderId: null, position: 0, tags: "", userId: null },
+      getPage(id)!.lockVersion,
+    );
+    expect(listCrawledLinks({ query: "sync-init" }).total).toBe(0);
+    expect(listCrawledLinks({ query: "sync-updated" }).total).toBe(1);
+
+    // ゴミ箱へ移すと索引から消え、復元すると戻る
+    trashPage(id, null);
+    expect(listCrawledLinks({ query: "sync-updated" }).total).toBe(0);
+    const trashRow = get<{ id: number }>("SELECT id FROM trash_items WHERE kind = 'page' AND item_id = ?", id)!;
+    restoreTrashItem(trashRow.id);
+    expect(listCrawledLinks({ query: "sync-updated" }).total).toBe(1);
   });
 });

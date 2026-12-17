@@ -1,29 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-
-const EMAIL = "e2e@example.com";
-const PASSWORD = "e2e-password-123";
-
-/** ログインする（このファイルだけを実行したときは、初期設定も済ませる） */
-async function login(page: Page) {
-  await page.goto("/login");
-  await page.locator("#email").fill(EMAIL);
-  await page.locator("#password").fill(PASSWORD);
-  await page.getByRole("button", { name: "ログイン", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-  // ログイン直後は / を経由して /setup へ移る。途中の URL で判定すると初期設定を飛ばす
-  if (!page.url().includes("/setup")) {
-    await page.waitForURL(/\/setup/, { timeout: 3000 }).catch(() => {});
-  }
-  if (page.url().includes("/setup")) {
-    await page.locator("#wikiName").fill("E2E テスト Wiki");
-    if (await page.locator("#passwordConfirmation").isVisible()) {
-      await page.locator("#password").fill(PASSWORD);
-      await page.locator("#passwordConfirmation").fill(PASSWORD);
-    }
-    await page.getByRole("button", { name: "設定を完了して始める" }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith("/setup"));
-  }
-}
+import { login } from "./auth";
 
 test.describe("本文の見たまま編集", () => {
   // ログイン回数の制限（IP ごとに 3 分で 10 回）にかからないよう、1 回ログインしたページを使い回す

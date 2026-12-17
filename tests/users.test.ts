@@ -4,7 +4,9 @@ import { ValidationError } from "@/lib/errors";
 import { totpAt, timeStep } from "@/lib/totp";
 import {
   authenticate,
+  authenticateAsync,
   changePassword,
+  checkPasswordAsync,
   confirmMfa,
   createUser,
   deleteUser,
@@ -14,6 +16,7 @@ import {
   findUserByEmail,
   getUser,
   importUsersCsv,
+  importUsersCsvAsync,
   parseCsv,
   pendingMfaSecret,
   canEdit,
@@ -218,5 +221,23 @@ describe("CSV 一括登録", () => {
 
   it("見出しが足りなければ断る", () => {
     expect(() => importUsersCsv("mail,pass\na@example.com,password-1")).toThrow(ValidationError);
+  });
+
+  it("非同期版の CSV 一括登録と認証（importUsersCsvAsync / authenticateAsync）が同様に動作し、不備時は誰も作らない", async () => {
+    const n = await importUsersCsvAsync("email,displayName,role,password\ncsv-async1@example.com,非同期太郎,管理者,async-pass-1\ncsv-async2@example.com,,,async-pass-2\n");
+    expect(n).toBe(2);
+    const u1 = findUserByEmail("csv-async1@example.com")!;
+    expect(u1).toMatchObject({ role: "admin", displayName: "非同期太郎", mustChangePassword: true });
+    expect(await authenticateAsync("csv-async1@example.com", "async-pass-1")).toMatchObject({ user: { id: u1.id } });
+    expect(await authenticateAsync("csv-async1@example.com", "wrong-pass")).toEqual({ error: "invalid" });
+    expect(await authenticateAsync("nonexistent-async@example.com", "any-pass")).toEqual({ error: "invalid" });
+    expect(await checkPasswordAsync(u1.id, "async-pass-1")).toBe(true);
+    expect(await checkPasswordAsync(u1.id, "wrong-pass")).toBe(false);
+
+    // 同一 CSV 内での重複や形式エラーがあれば誰も作成しない
+    await expect(
+      importUsersCsvAsync("email,password\ncsv-async-fail@example.com,password-1\ncsv-async-fail@example.com,password-2\n"),
+    ).rejects.toThrow(ValidationError);
+    expect(findUserByEmail("csv-async-fail@example.com")).toBeUndefined();
   });
 });

@@ -9,7 +9,7 @@ import { type FormState, str } from "@/lib/form";
 import { allowAttempt } from "@/lib/rate-limit";
 import { currentSessionId } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
-import { changePassword, checkPassword, confirmMfa, disableMfa, regenerateBackupCodes, updateProfile, validatePassword } from "@/lib/users";
+import { changePasswordAsync, checkPasswordAsync, confirmMfa, disableMfa, regenerateBackupCodes, updateProfile, validatePassword } from "@/lib/users";
 
 const PASSWORD_CHECK_LIMIT = 10;
 const PASSWORD_CHECK_WINDOW = 3 * 60_000;
@@ -41,14 +41,14 @@ export async function changePasswordAction(_prev: FormState, data: FormData): Pr
   const current = str(data, "currentPassword");
   const password = str(data, "password");
   const errors: string[] = [];
-  if (!checkPassword(user.id, current)) errors.push("現在のパスワードが正しくありません。");
+  if (!(await checkPasswordAsync(user.id, current))) errors.push("現在のパスワードが正しくありません。");
   else {
     if (password === current) errors.push("新しいパスワードは現在のパスワードと異なるものにしてください。");
     errors.push(...validatePassword(password, str(data, "passwordConfirmation")));
   }
   if (errors.length) return { errors };
 
-  changePassword(user.id, password, await currentSessionId());
+  await changePasswordAsync(user.id, password, await currentSessionId());
   revalidatePath("/", "layout");
   await setFlash("notice", "パスワードを変更しました。他の端末のログインは解除されました。");
   redirect("/account");
@@ -73,7 +73,7 @@ export async function regenerateBackupCodesAction(_prev: FormState, data: FormDa
   if (!allowAttempt(`password:${guard.user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW)) {
     return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
   }
-  if (!guard.user.mfaEnabled || !checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
+  if (!guard.user.mfaEnabled || !(await checkPasswordAsync(guard.user.id, str(data, "password")))) return { errors: ["パスワードが正しくありません。"] };
   const codes = regenerateBackupCodes(guard.user.id);
   revalidatePath("/account");
   return { backupCodes: codes };
@@ -86,7 +86,7 @@ export async function disableMfaAction(_prev: FormState, data: FormData): Promis
   if (!allowAttempt(`password:${guard.user.id}`, PASSWORD_CHECK_LIMIT, PASSWORD_CHECK_WINDOW)) {
     return { errors: ["試行回数が多すぎます。しばらく待ってから再度お試しください。"] };
   }
-  if (!checkPassword(guard.user.id, str(data, "password"))) return { errors: ["パスワードが正しくありません。"] };
+  if (!(await checkPasswordAsync(guard.user.id, str(data, "password")))) return { errors: ["パスワードが正しくありません。"] };
   disableMfa(guard.user.id);
   revalidatePath("/account");
   await setFlash("notice", "二段階認証を無効にしました。");

@@ -7,9 +7,21 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 
-export function Pagination({ basePath, params = {}, page, hasNext }: { basePath: string; params?: Record<string, string>; page: number; hasNext: boolean }) {
+export function Pagination({
+  basePath,
+  params = {},
+  page,
+  hasNext,
+  pageParam = "page",
+}: {
+  basePath: string;
+  params?: Record<string, string>;
+  page: number;
+  hasNext: boolean;
+  pageParam?: string;
+}) {
   if (page <= 1 && !hasNext) return null;
-  const href = (n: number) => `${basePath}?${new URLSearchParams({ ...params, page: String(n) })}`;
+  const href = (n: number) => `${basePath}?${new URLSearchParams({ ...params, [pageParam]: String(n) })}`;
   return (
     <PaginationRoot className="mt-6 justify-start">
       <PaginationContent>

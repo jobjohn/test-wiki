@@ -7,6 +7,7 @@ import { transaction } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { bool, type FormState, str } from "@/lib/form";
+import { hashPasswordAsync } from "@/lib/password";
 import { currentSessionId } from "@/lib/session";
 import { getSettings, updateSettings, type SettingsInput } from "@/lib/settings";
 import { changePassword, updateProfile, validatePassword } from "@/lib/users";
@@ -53,11 +54,12 @@ export async function completeSetupAction(_prev: FormState, data: FormData): Pro
   try {
     if (errors.length) throw new ValidationError(errors);
     const sessionId = await currentSessionId();
+    const passwordHash = user.mustChangePassword ? await hashPasswordAsync(password) : undefined;
     transaction(() => {
       updateSettings(settingsInput(data), { completeSetup: true });
       if (user.mustChangePassword) {
         updateProfile(user.id, { email: str(data, "email"), displayName: user.displayName ?? "" });
-        changePassword(user.id, password, sessionId);
+        changePassword(user.id, password, sessionId, passwordHash);
       }
     });
   } catch (error) {

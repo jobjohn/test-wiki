@@ -1,4 +1,5 @@
 import { all, get, getDb, run, transaction } from "./db";
+import { writePageExternalLinks } from "./page-external-links";
 import { writePageLinks } from "./page-links";
 import { NotFoundError, ValidationError } from "./errors";
 import { deleteUnusedTags, ensureTag, tagsForPage } from "./pages";
@@ -290,6 +291,7 @@ function restorePage(id: number, { page, revisions, tags, likes = [] }: PagePayl
     if (userExists(like.user_id) !== null) run("INSERT OR IGNORE INTO page_likes (page_id, user_id, created_at) VALUES (?, ?, ?)", id, like.user_id, like.created_at);
   }
   writePageLinks(getDb(), id, page.body);
+  writePageExternalLinks(getDb(), id, page.body);
 }
 
 function restoreBookmark(id: number, { bookmark: b, tags, revisions }: BookmarkPayload) {

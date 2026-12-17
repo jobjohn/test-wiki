@@ -3,6 +3,7 @@ import { NotFoundError, StaleError, ValidationError } from "./errors";
 import { listFolders, selfAndDescendantIds } from "./folders";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
 import { frontMatterTags, hasLegacyFrontMatterTags, setFrontMatterTags, tagHref } from "./front-matter";
+import { writePageExternalLinks } from "./page-external-links";
 import { writePageLinks } from "./page-links";
 import { renameWikiLinks } from "./wikilinks";
 
@@ -522,6 +523,7 @@ export function createPage(data: PageInput): number {
       replaceTags(id, tags);
       recordRevision(id, title, body, data.summary || "作成", data.userId, data.source ?? null);
       writePageLinks(getDb(), id, body);
+      writePageExternalLinks(getDb(), id, body);
       return id;
     }),
   );
@@ -582,7 +584,10 @@ export function updatePage(id: number, data: PageInput, lockVersion: number): { 
       // 表示順だけの変更では版を残さない
       const changed = title !== current.title || finalBody !== current.body || tagList(id) !== previousTags || data.folderId !== current.folderId;
       if (changed) recordRevision(id, title, finalBody, data.summary, data.userId, data.source ?? null, data.bump);
-      if (finalBody !== current.body) writePageLinks(getDb(), id, finalBody);
+      if (finalBody !== current.body) {
+        writePageLinks(getDb(), id, finalBody);
+        writePageExternalLinks(getDb(), id, finalBody);
+      }
       return { relinkedPages: renamed ? relinkRenamedPage(id, current.title, title, data.userId, data.source ?? null) : 0 };
     }),
   );

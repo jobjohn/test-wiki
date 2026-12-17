@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/log";
 import { allowAttempt, allowLoginAttempt, clientIp, resetAttempts } from "@/lib/rate-limit";
 import { emailHash } from "@/lib/secret";
 import { endSession, getPendingMfaUser, promoteSession, startSession } from "@/lib/session";
-import { authenticate, ensureDefaultAdmin, verifyMfaCode } from "@/lib/users";
+import { authenticateAsync, ensureDefaultAdmin, verifyMfaCode } from "@/lib/users";
 
 const WINDOW = 3 * 60_000;
 const withNext = (path: string, next: string | null) => (next ? `${path}?next=${encodeURIComponent(next)}` : path);
@@ -23,7 +23,7 @@ export async function loginAction(_prev: FormState, data: FormData): Promise<For
     logEvent("warn", "auth.login_failed", { reason: "rate_limited", emailHash: emailHash(email) });
     return { errors: ["ログイン試行回数が多すぎます。しばらく待ってから再度お試しください。"], values: { email } };
   }
-  const result = authenticate(email, str(data, "password"));
+  const result = await authenticateAsync(email, str(data, "password"));
   if ("error" in result) {
     // パスワード・メールアドレス・IP は書かない
     logEvent("warn", "auth.login_failed", { reason: result.error, emailHash: emailHash(email) });

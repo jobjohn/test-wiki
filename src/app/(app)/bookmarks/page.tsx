@@ -30,13 +30,14 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
   const sortParam = first(query.sort);
   const sort = isBookmarkSort(sortParam) ? sortParam : "new";
   const pageNumber = Math.max(Number.parseInt(first(query.page), 10) || 1, 1);
+  const crawledPage = Math.max(Number.parseInt(first(query.crawledPage), 10) || 1, 1);
 
   const { bookmarks, total } = listBookmarks({ query: q, tag, sort, limit: PER_PAGE, offset: (pageNumber - 1) * PER_PAGE });
-  const crawled = listCrawledLinks({ query: q, tag, sort });
+  const crawled = listCrawledLinks({ query: q, tag, sort, limit: PER_PAGE, offset: (crawledPage - 1) * PER_PAGE });
   const filtered = !!(q || tag);
   const registeredTotalAll = filtered ? countBookmarks() : total;
   const hasAny = registeredTotalAll > 0 || crawled.totalAll > 0;
-  const hasResults = bookmarks.length > 0 || crawled.links.length > 0;
+  const hasResults = bookmarks.length > 0 || crawled.links.length > 0 || (pageNumber > 1 && total > 0) || (crawledPage > 1 && crawled.total > 0);
   const editable = canEdit(user);
   const tagSuggestions = listTagNames();
 
@@ -50,8 +51,14 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
   if (q) params.q = q;
   if (tag) params.tag = tag;
   if (sort !== "new") params.sort = sort;
-  const qs = new URLSearchParams({ ...params, ...(pageNumber > 1 ? { page: String(pageNumber) } : {}) }).toString();
+  const qs = new URLSearchParams({
+    ...params,
+    ...(pageNumber > 1 ? { page: String(pageNumber) } : {}),
+    ...(crawledPage > 1 ? { crawledPage: String(crawledPage) } : {}),
+  }).toString();
   const returnTo = qs ? `/bookmarks?${qs}` : "/bookmarks";
+  const bookmarkPaginationParams = crawledPage > 1 ? { ...params, crawledPage: String(crawledPage) } : params;
+  const crawledPaginationParams = pageNumber > 1 ? { ...params, page: String(pageNumber) } : params;
 
   const addButton = (
     <BookmarkDialog
@@ -90,7 +97,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
         <BookmarkFilters q={q} tag={tag} sort={sort} tags={filterTags}>
           {hasResults ? (
             <div className="grid gap-6">
-              {bookmarks.length > 0 && (
+              {(bookmarks.length > 0 || (pageNumber > 1 && total > 0)) && (
                 <section className="grid gap-2">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -99,32 +106,47 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Pr
                       <span className="font-normal text-muted-foreground">（{filtered ? `${total} 件一致` : `${total} 件`}）</span>
                     </h2>
                   </div>
-                  <Card className="py-2">
-                    <CardContent className="px-4">
-                      <BookmarkList bookmarks={bookmarks} tagSuggestions={tagSuggestions} returnTo={returnTo} editable={editable} />
-                    </CardContent>
-                  </Card>
-                  <Pagination basePath="/bookmarks" params={params} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
+                  {bookmarks.length > 0 ? (
+                    <Card className="py-2">
+                      <CardContent className="px-4">
+                        <BookmarkList bookmarks={bookmarks} tagSuggestions={tagSuggestions} returnTo={returnTo} editable={editable} />
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">このページにはリンクがありません。</p>
+                  )}
+                  <Pagination basePath="/bookmarks" params={bookmarkPaginationParams} page={pageNumber} hasNext={total > pageNumber * PER_PAGE} />
                 </section>
               )}
 
-              {crawled.links.length > 0 && (
+              {(crawled.links.length > 0 || (crawledPage > 1 && crawled.total > 0)) && (
                 <section className="grid gap-2">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                       <FileText className="size-4 text-muted-foreground" aria-hidden />
                       ページ内のリンク
                       <span className="font-normal text-muted-foreground">
-                        （{filtered ? `${crawled.links.length} 件一致` : `${crawled.links.length} 件`}）
+                        （{filtered ? `${crawled.total} 件一致` : `${crawled.total} 件`}）
                       </span>
                     </h2>
                     <span className="text-xs text-muted-foreground">Markdown ページに記載された外部リンクを自動収集しています</span>
                   </div>
-                  <Card className="py-2">
-                    <CardContent className="px-4">
-                      <CrawledLinkList links={crawled.links} tagSuggestions={tagSuggestions} editable={editable} />
-                    </CardContent>
-                  </Card>
+                  {crawled.links.length > 0 ? (
+                    <Card className="py-2">
+                      <CardContent className="px-4">
+                        <CrawledLinkList links={crawled.links} tagSuggestions={tagSuggestions} editable={editable} />
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">このページにはリンクがありません。</p>
+                  )}
+                  <Pagination
+                    basePath="/bookmarks"
+                    params={crawledPaginationParams}
+                    page={crawledPage}
+                    hasNext={crawled.total > crawledPage * PER_PAGE}
+                    pageParam="crawledPage"
+                  />
                 </section>
               )}
             </div>

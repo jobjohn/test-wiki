@@ -61,6 +61,7 @@ flowchart LR
   subgraph domain["ドメイン"]
     pages
     page-links
+    page-external-links
     page-likes
     page-draft
     front-matter
@@ -103,21 +104,22 @@ flowchart LR
   flash --> access
 
   markdown --> pages & text & wikilinks & front-matter
-  pages --> db & errors & folders & front-matter & page-links & text & wikilinks
+  pages --> db & errors & folders & front-matter & page-external-links & page-links & text & wikilinks
   page-links --> text & wikilinks
+  page-external-links --> markdown-links
   page-likes --> db & errors & text
   folders --> db & errors & text
-  bookmarks --> bookmark-utils & db & errors & markdown-links & pages & text
+  bookmarks --> bookmark-utils & db & errors & pages & text
   bookmark-utils --> text
   url-metadata --> bookmark-utils & text
   uploads --> db & env & errors & text & upload-keys
   file-response --> text & uploads
-  trash --> bookmark-utils & db & errors & page-links & pages & text & trash-utils & uploads
+  trash --> bookmark-utils & db & errors & page-external-links & page-links & pages & text & trash-utils & uploads
   settings --> color-mode & db & errors & text
   api-write-logs --> db & text
 
   db --> env & migrations & seed
-  migrations --> front-matter & page-links & upload-keys
+  migrations --> front-matter & page-external-links & page-links & upload-keys
   seed --> env & password & text
   format --> env
   origin --> env

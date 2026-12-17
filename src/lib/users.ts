@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { all, get, run, transaction } from "./db";
 import { initialAdminCredentials } from "./env";
 import { ValidationError } from "./errors";
-import { hashPassword, verifyDummyPassword, verifyPassword } from "./password";
+import { hashPassword, hashPasswordAsync, verifyDummyPassword, verifyDummyPasswordAsync, verifyPassword, verifyPasswordAsync } from "./password";
 import { decrypt, encrypt } from "./secret";
 import { keyOf, now, squish } from "./text";
 import { generateSecret, verifyTotp } from "./totp";
@@ -139,7 +139,7 @@ function withEmailClashAsValidation<T>(fn: () => T): T {
   }
 }
 
-export function createUser(input: NewUser): number {
+export function createUser(input: NewUser, precomputedHash?: string): number {
   return withEmailClashAsValidation(() =>
     transaction(() => {
       const errors = [...validateProfile(input), ...validatePassword(input.password, input.passwordConfirmation)];
@@ -152,7 +152,7 @@ export function createUser(input: NewUser): number {
         input.email.trim(),
         keyOf(input.email),
         input.displayName ? squish(input.displayName) : null,
-        hashPassword(input.password),
+        precomputedHash ?? hashPassword(input.password),
         input.role,
         input.status ?? "active",
         input.mustChangePassword ? 1 : 0,
@@ -161,6 +161,14 @@ export function createUser(input: NewUser): number {
       ).lastInsertRowid;
     }),
   );
+}
+
+/** 非同期ハッシュ化でイベントループと DB ロックを止めずにユーザーを作成する */
+export async function createUserAsync(input: NewUser): Promise<number> {
+  const errors = [...validateProfile(input), ...validatePassword(input.password, input.passwordConfirmation)];
+  if (errors.length) throw new ValidationError(errors);
+  const hashed = await hashPasswordAsync(input.password);
+  return createUser(input, hashed);
 }
 
 export const IMPORT_MAX_ROWS = 200;
@@ -235,6 +243,78 @@ export function importUsersCsv(text: string): number {
   });
 }
 
+const CSV_HASH_CONCURRENCY = 4;
+
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const i = cursor++;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/**
+ * CSV からユーザーをまとめて作る（非同期版）。
+ * 全行の検証とパスワードハッシュ化（並列度制限付き非同期 scrypt）をトランザクション開始前に済ませ、
+ * SQLite の書き込みロック保持時間を最小限にする。
+ */
+export async function importUsersCsvAsync(text: string): Promise<number> {
+  const [header, ...rows] = parseCsv(text);
+  const cols = (header ?? []).map((h) => h.trim());
+  const missing = ["email", "password"].filter((k) => !cols.includes(k));
+  if (missing.length) throw new ValidationError(`1 行目の見出しに ${missing.join("・")} の列がありません`);
+  if (!rows.length) throw new ValidationError("登録するユーザーがいません");
+  if (rows.length > IMPORT_MAX_ROWS) throw new ValidationError(`一度に登録できるのは ${IMPORT_MAX_ROWS} 人までです`);
+
+  const roleByName = new Map<string, Role>(Object.entries(ROLES).flatMap(([key, label]) => [[key, key as Role], [label, key as Role]]));
+  const parsed: NewUser[] = [];
+  const errors: string[] = [];
+  const seenEmails = new Set<string>();
+
+  rows.forEach((cells, index) => {
+    const cell = (name: string) => (cells[cols.indexOf(name)] ?? "").trim();
+    const roleName = cell("role") || "general";
+    const entry: NewUser = {
+      email: cell("email"),
+      displayName: cell("displayName"),
+      role: (roleByName.get(roleName) ?? roleName) as Role,
+      password: cells[cols.indexOf("password")] ?? "",
+      mustChangePassword: true,
+    };
+    const rowErrors = [...validateProfile(entry), ...validatePassword(entry.password)];
+    const emailKey = keyOf(entry.email);
+    if (emailKey && seenEmails.has(emailKey)) {
+      if (!rowErrors.includes(EMAIL_CLASH)) rowErrors.push(EMAIL_CLASH);
+    } else if (emailKey) {
+      seenEmails.add(emailKey);
+    }
+    if (rowErrors.length) errors.push(...rowErrors.map((m) => `${index + 2} 行目: ${m}`));
+    parsed.push(entry);
+  });
+  if (errors.length) throw new ValidationError(errors);
+
+  const hashes = await mapWithConcurrency(parsed, CSV_HASH_CONCURRENCY, (entry) => hashPasswordAsync(entry.password));
+
+  return transaction(() => {
+    const txErrors: string[] = [];
+    parsed.forEach((entry, index) => {
+      try {
+        createUser(entry, hashes[index]);
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+        txErrors.push(...error.messages.map((m) => `${index + 2} 行目: ${m}`));
+      }
+    });
+    if (txErrors.length) throw new ValidationError(txErrors);
+    return parsed.length;
+  });
+}
+
 /** 自分以外の、有効な管理者の数 */
 function adminCountExcluding(id: number): number {
   return get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id != ?", id)!.n;
@@ -250,7 +330,7 @@ export interface UserUpdate {
   mustChangePassword?: boolean;
 }
 
-export function updateUser(id: number, input: UserUpdate) {
+export function updateUser(id: number, input: UserUpdate, precomputedHash?: string) {
   withEmailClashAsValidation(() =>
     transaction(() => {
       const existing = rowById(id);
@@ -278,11 +358,21 @@ export function updateUser(id: number, input: UserUpdate) {
       // 無効にしたら、ログイン中の端末からもログアウトさせる
       if (input.status === "disabled") run("DELETE FROM sessions WHERE user_id = ?", id);
       if (input.password) {
-        run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(input.password), id);
+        run("UPDATE users SET password_hash = ? WHERE id = ?", precomputedHash ?? hashPassword(input.password), id);
         run("DELETE FROM sessions WHERE user_id = ?", id);
       }
     }),
   );
+}
+
+/** 非同期ハッシュ化でイベントループと DB ロックを止めずにユーザーを更新する */
+export async function updateUserAsync(id: number, input: UserUpdate): Promise<void> {
+  let hashed: string | undefined;
+  if (input.password) {
+    const errors = validatePassword(input.password, input.passwordConfirmation);
+    if (!errors.length) hashed = await hashPasswordAsync(input.password);
+  }
+  updateUser(id, input, hashed);
 }
 
 /** 本人によるプロフィール（メールアドレス・表示名）の変更 */
@@ -329,17 +419,44 @@ export function authenticate(email: string, password: string): { user: User } | 
   return { user: mapUser(row) };
 }
 
+/** 非同期版の認証（ログイン経路でイベントループを止めない） */
+export async function authenticateAsync(email: string, password: string): Promise<{ user: User } | { error: "invalid" | "disabled" }> {
+  const row = get<UserRow>("SELECT * FROM users WHERE email_key = ?", keyOf(email));
+  if (!row) {
+    await verifyDummyPasswordAsync(password);
+    return { error: "invalid" };
+  }
+  if (!(await verifyPasswordAsync(password, row.password_hash))) return { error: "invalid" };
+  if (row.status !== "active") return { error: "disabled" };
+  return { user: mapUser(row) };
+}
+
 export function checkPassword(id: number, password: string): boolean {
   const row = rowById(id);
   return !!row && verifyPassword(password, row.password_hash);
 }
 
+export async function checkPasswordAsync(id: number, password: string): Promise<boolean> {
+  const row = rowById(id);
+  return !!row && (await verifyPasswordAsync(password, row.password_hash));
+}
+
 /** パスワードを変更し、変更した端末以外のログインを無効化する */
-export function changePassword(id: number, newPassword: string, keepSessionId?: string) {
+export function changePassword(id: number, newPassword: string, keepSessionId?: string, precomputedHash?: string) {
   transaction(() => {
-    run("UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?", hashPassword(newPassword), now(), id);
+    run(
+      "UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?",
+      precomputedHash ?? hashPassword(newPassword),
+      now(),
+      id,
+    );
     run("DELETE FROM sessions WHERE user_id = ? AND id != ?", id, keepSessionId ?? "");
   });
+}
+
+export async function changePasswordAsync(id: number, newPassword: string, keepSessionId?: string): Promise<void> {
+  const hashed = await hashPasswordAsync(newPassword);
+  changePassword(id, newPassword, keepSessionId, hashed);
 }
 
 export function touchSignIn(id: number) {

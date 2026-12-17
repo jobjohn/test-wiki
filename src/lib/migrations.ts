@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { frontMatterTags, hasLegacyFrontMatterTags, setFrontMatterTags } from "./front-matter";
+import { rebuildPageExternalLinks } from "./page-external-links";
 import { rebuildPageLinks } from "./page-links";
 import { backfillUploadAccessKeys } from "./upload-keys";
 
@@ -301,6 +302,17 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX index_uploads_on_created_at_id ON uploads(created_at DESC, id DESC);
   CREATE INDEX index_revisions_on_user_id ON revisions(user_id);
   `,
+  // ページ本文内の外部リンク索引（/bookmarks で毎回全ページを Markdown パースしないようにする）
+  `
+  CREATE TABLE page_external_links (
+    page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    normalized_url TEXT NOT NULL,
+    url TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (page_id, normalized_url)
+  );
+  CREATE INDEX index_page_external_links_on_normalized_url ON page_external_links(normalized_url);
+  `,
 ];
 
 /** タグのあるページの本文に、front matter の tags を書き足す（本文だけでタグまで完結させる） */
@@ -336,4 +348,5 @@ export const MIGRATION_BACKFILLS: Record<number, (db: DatabaseSync) => void> = {
   [MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN access_key"))]: backfillUploadAccessKeys,
   [MIGRATIONS.findIndex((sql) => sql.includes("tags-front-matter"))]: backfillTagFrontMatter,
   [MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter"))]: migrateObsidianTagFrontMatter,
+  [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_external_links"))]: rebuildPageExternalLinks,
 };

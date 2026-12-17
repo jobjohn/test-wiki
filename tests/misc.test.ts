@@ -6,7 +6,7 @@ import { decrypt, encrypt } from "@/lib/secret";
 import { getDb } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { getSettings, updateSettings } from "@/lib/settings";
-import { hashPassword, verifyPassword } from "@/lib/password";
+import { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } from "@/lib/password";
 import { isSatisfiedUser, safeNext } from "@/lib/access";
 import { parseFlash } from "@/lib/flash";
 import { isSameOrigin, requestOrigin } from "@/lib/origin";
@@ -43,12 +43,20 @@ describe("暗号・パスワード", () => {
     expect(() => decrypt(tampered)).toThrow();
   });
 
-  it("scrypt でハッシュ化し、照合できる（毎回異なるソルト）", () => {
+  it("scrypt でハッシュ化し、照合できる（毎回異なるソルト・非同期版とも互換）", async () => {
     const a = hashPassword("password123");
     expect(a).not.toBe(hashPassword("password123"));
     expect(verifyPassword("password123", a)).toBe(true);
     expect(verifyPassword("password124", a)).toBe(false);
     expect(verifyPassword("x", "broken")).toBe(false);
+
+    const b = await hashPasswordAsync("password123");
+    expect(b).not.toBe(a);
+    expect(await verifyPasswordAsync("password123", b)).toBe(true);
+    expect(await verifyPasswordAsync("password123", a)).toBe(true);
+    expect(verifyPassword("password123", b)).toBe(true);
+    expect(await verifyPasswordAsync("password124", b)).toBe(false);
+    expect(await verifyPasswordAsync("x", "broken")).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ import { guardAction } from "@/lib/access";
 import { ValidationError } from "@/lib/errors";
 import { setFlash } from "@/lib/flash";
 import { bool, type FormState, optionalId, str, values } from "@/lib/form";
-import { createUser, deleteUser, disableMfa, getUser, importUsersCsv, type Role, type Status, updateUser } from "@/lib/users";
+import { createUserAsync, deleteUser, disableMfa, getUser, importUsersCsvAsync, type Role, type Status, updateUserAsync } from "@/lib/users";
 
 const FIELDS = ["email", "displayName", "role", "status", "mustChangePassword"];
 
@@ -26,8 +26,8 @@ export async function saveUserAction(_prev: FormState, data: FormData): Promise<
   };
   try {
     if (id === guard.user.id && input.status !== "active") throw new ValidationError("自分自身を無効にすることはできません");
-    if (id === null) createUser(input);
-    else updateUser(id, input);
+    if (id === null) await createUserAsync(input);
+    else await updateUserAsync(id, input);
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages, values: values(data, FIELDS) };
     throw error;
@@ -45,7 +45,7 @@ export async function importUsersAction(_prev: FormState, data: FormData): Promi
   if (!(file instanceof File) || file.size === 0) return { errors: ["CSV ファイルを選んでください"] };
   let count: number;
   try {
-    count = importUsersCsv(await file.text());
+    count = await importUsersCsvAsync(await file.text());
   } catch (error) {
     if (error instanceof ValidationError) return { errors: error.messages };
     throw error;

@@ -11,7 +11,6 @@ import {
   normalizeUrl,
   parseHttpUrl,
 } from "./bookmark-utils";
-import { extractMarkdownLinks } from "./markdown-links";
 import { escapeLike, keyOf, normalizeBody, now, parseTagList, squish } from "./text";
 
 export interface Bookmark {
@@ -154,25 +153,40 @@ export interface CrawledLink {
 }
 
 /**
- * 全 Wiki ページの Markdown 本文から外部リンクをクロールして一覧化する。
+ * 索引テーブル（page_external_links）から、Wiki ページ内の外部リンクを集約して一覧化する。
  * すでにリンク集へ手動登録済みの URL（正規化後が一致するもの）は重複させない。
  */
 export function listCrawledLinks({
   query = "",
   tag = "",
   sort = "new",
+  limit,
+  offset = 0,
 }: {
   query?: string;
   tag?: string;
   sort?: BookmarkSort;
-} = {}): { links: CrawledLink[]; totalAll: number; tags: Tag[] } {
-  const registered = new Set(all<{ normalized_url: string }>("SELECT normalized_url FROM bookmarks").map((r) => r.normalized_url));
-  const pages = all<{ id: number; title: string; body: string; updated_at: string }>(
-    "SELECT id, title, body, updated_at FROM pages WHERE body LIKE '%http://%' OR body LIKE '%https://%' ORDER BY updated_at DESC, id DESC",
+  limit?: number;
+  offset?: number;
+} = {}): { links: CrawledLink[]; total: number; totalAll: number; tags: Tag[] } {
+  const rows = all<{
+    page_id: number;
+    normalized_url: string;
+    url: string;
+    label: string;
+    page_title: string;
+    updated_at: string;
+  }>(
+    `SELECT pel.page_id, pel.normalized_url, pel.url, pel.label, p.title AS page_title, p.updated_at
+     FROM page_external_links pel
+     JOIN pages p ON p.id = pel.page_id
+     WHERE NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.normalized_url = pel.normalized_url)
+     ORDER BY p.updated_at DESC, p.id DESC`,
   );
-  if (!pages.length) return { links: [], totalAll: 0, tags: [] };
+  if (!rows.length) return { links: [], total: 0, totalAll: 0, tags: [] };
 
-  const pageTags = tagsForPages(pages.map((p) => p.id));
+  const pageIds = [...new Set(rows.map((r) => r.page_id))];
+  const pageTags = tagsForPages(pageIds);
   const byUrl = new Map<
     string,
     {
@@ -180,35 +194,34 @@ export function listCrawledLinks({
       normalizedUrl: string;
       label: string;
       pages: { id: number; title: string }[];
+      pageIdSet: Set<number>;
       tagMap: Map<number, Tag>;
       updatedAt: string;
     }
   >();
 
-  for (const page of pages) {
-    const extracted = extractMarkdownLinks(page.body);
-    if (!extracted.length) continue;
-    const pTags = pageTags.get(page.id) ?? [];
-    for (const link of extracted) {
-      if (registered.has(link.normalizedUrl)) continue;
-      let entry = byUrl.get(link.normalizedUrl);
-      if (!entry) {
-        entry = {
-          url: link.url,
-          normalizedUrl: link.normalizedUrl,
-          label: link.label,
-          pages: [],
-          tagMap: new Map(),
-          updatedAt: page.updated_at,
-        };
-        byUrl.set(link.normalizedUrl, entry);
-      } else {
-        if (!entry.label && link.label) entry.label = link.label;
-        if (page.updated_at > entry.updatedAt) entry.updatedAt = page.updated_at;
-      }
-      if (!entry.pages.some((p) => p.id === page.id)) entry.pages.push({ id: page.id, title: page.title });
-      for (const t of pTags) entry.tagMap.set(t.id, t);
+  for (const row of rows) {
+    let entry = byUrl.get(row.normalized_url);
+    if (!entry) {
+      entry = {
+        url: row.url,
+        normalizedUrl: row.normalized_url,
+        label: row.label,
+        pages: [],
+        pageIdSet: new Set(),
+        tagMap: new Map(),
+        updatedAt: row.updated_at,
+      };
+      byUrl.set(row.normalized_url, entry);
+    } else {
+      if (!entry.label && row.label) entry.label = row.label;
+      if (row.updated_at > entry.updatedAt) entry.updatedAt = row.updated_at;
     }
+    if (!entry.pageIdSet.has(row.page_id)) {
+      entry.pageIdSet.add(row.page_id);
+      entry.pages.push({ id: row.page_id, title: row.page_title });
+    }
+    for (const t of pageTags.get(row.page_id) ?? []) entry.tagMap.set(t.id, t);
   }
 
   const allLinks: CrawledLink[] = [...byUrl.values()].map((entry) => ({
@@ -243,7 +256,8 @@ export function listCrawledLinks({
     return b.updatedAt.localeCompare(a.updatedAt) || keyOf(a.title).localeCompare(keyOf(b.title));
   });
 
-  return { links: filtered, totalAll: allLinks.length, tags: availableTags };
+  const paged = limit !== undefined ? filtered.slice(offset, offset + limit) : filtered;
+  return { links: paged, total: filtered.length, totalAll: allLinks.length, tags: availableTags };
 }
 
 // ---- 作成・更新・削除 ----
