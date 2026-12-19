@@ -11,6 +11,7 @@ import {
   FolderPlus,
   History,
   House,
+  Kanban,
   LogIn,
   Paperclip,
   Pencil,
@@ -166,6 +167,7 @@ const NAV = [
   { href: "/uploads", label: "ファイル", icon: Paperclip, match: (p: string) => p.startsWith("/uploads") },
   // リンク集はログインしたユーザーだけに見せる
   { href: "/bookmarks", label: "リンク集", icon: Bookmark, match: (p: string) => p.startsWith("/bookmarks"), loggedInOnly: true },
+  { href: "/boards", label: "タスクボード", icon: Kanban, match: (p: string) => p === "/boards" || p.startsWith("/boards/"), loggedInOnly: true },
   // ゴミ箱は編集できるユーザーだけに見せる
   { href: "/trash", label: "ゴミ箱", icon: Trash2, match: (p: string) => p.startsWith("/trash"), editOnly: true },
 ];

@@ -132,6 +132,8 @@
   --color-highlight-text: var(--highlight-text);
   --color-link: var(--link);
   --color-success: var(--success);
+  --color-status-doing: var(--status-doing);
+  --color-warning: var(--warning);
 
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
 
@@ -194,6 +196,8 @@
   --highlight-text: color-mix(in srgb, var(--highlight) 55%, var(--foreground));
   /* 薄い緑の背景（バッジ）に載せても 4.5:1 を満たす濃さ（元は #15803d で 4.1:1） */
   --success: #166534;
+  --status-doing: oklch(0.49 0.14 250);
+  --warning: oklch(0.46 0.13 65);
 
   --hl-comment: #6b7280;
   --hl-keyword: #cf222e;
@@ -243,6 +247,8 @@
     --link: oklch(0.723 0.219 149.579);
     --highlight-text: color-mix(in srgb, var(--highlight) 70%, #ffffff);
     --success: #4ade80;
+    --status-doing: oklch(0.75 0.13 240);
+    --warning: oklch(0.82 0.13 78);
     --hl-comment: #8b949e;
     --hl-keyword: #ff7b72;
     --hl-string: #a5d6ff;

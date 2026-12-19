@@ -313,6 +313,42 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX index_page_external_links_on_normalized_url ON page_external_links(normalized_url);
   `,
+  `
+  CREATE TABLE task_boards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE task_cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    board_id INTEGER NOT NULL REFERENCES task_boards(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('todo', 'doing', 'done')),
+    position INTEGER NOT NULL,
+    assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    page_id INTEGER REFERENCES pages(id) ON DELETE SET NULL,
+    due_date TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX task_cards_order ON task_cards(board_id, status, position, id);
+  CREATE INDEX task_cards_assignee ON task_cards(assignee_id);
+  CREATE INDEX task_cards_page ON task_cards(page_id);
+  `,
+  `
+  CREATE TABLE task_projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    project_key TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    next_card_number INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 0
+  );
+  ALTER TABLE task_boards ADD COLUMN project_id INTEGER REFERENCES task_projects(id) ON DELETE RESTRICT;
+  CREATE INDEX task_boards_project ON task_boards(project_id, name, id);
+  ALTER TABLE task_cards ADD COLUMN card_number INTEGER;
+  CREATE UNIQUE INDEX task_cards_board_card_number ON task_cards(board_id, card_number) WHERE card_number IS NOT NULL;
+  `,
 ];
 
 /** タグのあるページの本文に、front matter の tags を書き足す（本文だけでタグまで完結させる） */
@@ -342,6 +378,54 @@ function migrateObsidianTagFrontMatter(db: DatabaseSync) {
   }
 }
 
+/** 既存のタスクボードを既定プロジェクトへ移行し、既存カードへプロジェクト単位の連番を振る */
+export function backfillTaskProjectsAndNumbers(db: DatabaseSync) {
+  const orphanBoard = db.prepare("SELECT 1 FROM task_boards WHERE project_id IS NULL LIMIT 1").get();
+  if (orphanBoard) {
+    let key = "TASK";
+    let suffix = 2;
+    while (db.prepare("SELECT 1 FROM task_projects WHERE project_key = ? LIMIT 1").get(key)) {
+      key = `TASK${suffix++}`;
+    }
+    const defaultProjectId = Number(
+      db.prepare("INSERT INTO task_projects (name, project_key, description) VALUES (?, ?, ?)").run("一般", key, "").lastInsertRowid,
+    );
+    db.prepare("UPDATE task_boards SET project_id = ? WHERE project_id IS NULL").run(defaultProjectId);
+  }
+
+  const projectIds = db
+    .prepare(
+      `SELECT DISTINCT b.project_id AS projectId
+       FROM task_cards c
+       JOIN task_boards b ON b.id = c.board_id
+       WHERE c.card_number IS NULL AND b.project_id IS NOT NULL
+       ORDER BY b.project_id`,
+    )
+    .all() as { projectId: number }[];
+
+  const getNext = db.prepare("SELECT next_card_number AS nextCardNumber FROM task_projects WHERE id = ?");
+  const listUnnumbered = db.prepare(
+    `SELECT c.id
+     FROM task_cards c
+     JOIN task_boards b ON b.id = c.board_id
+     WHERE b.project_id = ? AND c.card_number IS NULL
+     ORDER BY c.id ASC`,
+  );
+  const assignNumber = db.prepare("UPDATE task_cards SET card_number = ? WHERE id = ?");
+  const updateNext = db.prepare("UPDATE task_projects SET next_card_number = ? WHERE id = ?");
+
+  for (const { projectId } of projectIds) {
+    const row = getNext.get(projectId) as { nextCardNumber: number } | undefined;
+    if (!row) continue;
+    let next = row.nextCardNumber;
+    const cards = listUnnumbered.all(projectId) as { id: number }[];
+    for (const card of cards) {
+      assignNumber.run(next++, card.id);
+    }
+    updateNext.run(next, projectId);
+  }
+}
+
 /** SQL だけでは書けない移行処理。キーは MIGRATIONS の添字で、その SQL の直後（初期データ投入の後）に実行する */
 export const MIGRATION_BACKFILLS: Record<number, (db: DatabaseSync) => void> = {
   [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_links"))]: rebuildPageLinks,
@@ -349,4 +433,5 @@ export const MIGRATION_BACKFILLS: Record<number, (db: DatabaseSync) => void> = {
   [MIGRATIONS.findIndex((sql) => sql.includes("tags-front-matter"))]: backfillTagFrontMatter,
   [MIGRATIONS.findIndex((sql) => sql.includes("obsidian-tags-front-matter"))]: migrateObsidianTagFrontMatter,
   [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_external_links"))]: rebuildPageExternalLinks,
+  [MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE task_projects"))]: backfillTaskProjectsAndNumbers,
 };

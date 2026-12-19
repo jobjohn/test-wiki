@@ -204,7 +204,8 @@ describe("マイグレーション", () => {
       at("index_sessions_on_expires_at"),
       at("ADD COLUMN version"),
     ];
-    expect(order).toEqual([9, 8, 7, 6, 5].map((n) => MIGRATIONS.length - n));
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    expect(order).toEqual([0, 1, 2, 3, 4].map((offset) => order[0] + offset));
   });
 
   it("obsidian-tags-front-matter 移行で旧形式（tags: a b）を Obsidian YAML リストへ変換し、既存 Obsidian 形式は保つ", () => {
@@ -255,7 +256,7 @@ describe("マイグレーション", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON");
     const index = MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE page_external_links"));
-    expect(index).toBe(MIGRATIONS.length - 1);
+    expect(index).toBeGreaterThanOrEqual(0);
     for (const sql of MIGRATIONS.slice(0, index)) db.exec(sql);
     const ts = "2026-04-15T00:00:00.000Z";
     db.prepare("INSERT INTO pages (title, title_key, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
